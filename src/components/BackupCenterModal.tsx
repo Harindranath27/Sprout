@@ -6,7 +6,6 @@ import {
   validateImportedTransactions,
 } from '../utils/backupService';
 import type { SproutBackupJSON } from '../utils/backupService';
-import * as XLSX from 'xlsx';
 import {
   ShieldCheck,
   FileSpreadsheet,
@@ -105,6 +104,7 @@ export const BackupCenterModal: React.FC<BackupCenterModalProps> = ({
           duplicateCount: dupes,
         });
       } else if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.csv')) {
+        const XLSX = await import('xlsx');
         const arrayBuffer = await file.arrayBuffer();
         const workbook = XLSX.read(arrayBuffer);
         const firstSheetName = workbook.SheetNames[0];
@@ -198,7 +198,7 @@ export const BackupCenterModal: React.FC<BackupCenterModalProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             </div>
             <p className="text-sprout-muted leading-relaxed">
-              Dual-storage active: Every addition or edit persists in <strong>IndexedDB</strong> & browser storage simultaneously without third-party servers.
+              Saved locally in this browser only. Hosting on Vercel does not sync records between devices. Export backups regularly; additions and edits are stored in IndexedDB and browser storage without third-party servers.
             </p>
             <div className="mt-2.5 flex items-center gap-4 text-xs font-semibold text-sprout-primary">
               <span>{transactions.length} records stored</span>

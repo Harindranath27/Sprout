@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import type { Transaction } from '../types/finance';
 
 interface SpendingTrendChartProps {
@@ -13,7 +14,6 @@ export const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({ transact
     y: number;
   } | null>(null);
 
-  // Group expenses by past 14 days chronologically
   const chartData = useMemo(() => {
     const list: { date: string; label: string; amount: number }[] = [];
     const now = new Date();
@@ -42,7 +42,6 @@ export const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({ transact
     return Math.max(500, ...chartData.map((d) => d.amount));
   }, [chartData]);
 
-  // SVG dimensions
   const width = 600;
   const height = 180;
   const paddingX = 40;
@@ -54,7 +53,6 @@ export const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({ transact
     return { x, y, ...d };
   });
 
-  // Generate smooth SVG curve path using Catmull-Rom or cubic Bezier
   const pathD = useMemo(() => {
     if (points.length === 0) return '';
     let d = `M ${points[0].x} ${points[0].y}`;
@@ -80,7 +78,7 @@ export const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({ transact
   }, [pathD, points, height, paddingY]);
 
   return (
-    <div className="bg-sprout-surface rounded-3xl p-5 sm:p-6 border border-[#E3DEC9] shadow-xs relative">
+    <div className="bg-sprout-surface rounded-3xl p-5 sm:p-6 border border-[#E3DEC9] shadow-xs relative overflow-hidden">
       <div className="flex items-center justify-between pb-3 border-b border-[#EAE5D8] mb-2">
         <div>
           <h4 className="font-serif text-base sm:text-lg font-bold text-sprout-text">
@@ -102,12 +100,12 @@ export const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({ transact
         >
           <defs>
             <linearGradient id="trendGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#456B43" stopOpacity="0.25" />
+              <stop offset="0%" stopColor="#456B43" stopOpacity="0.28" />
               <stop offset="100%" stopColor="#456B43" stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
-          {/* Horizontal gridlines */}
+          {/* Gridlines */}
           <line
             x1={paddingX}
             y1={height - paddingY}
@@ -127,50 +125,68 @@ export const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({ transact
           />
 
           {/* Area fill */}
-          {areaD && <path d={areaD} fill="url(#trendGradient)" />}
+          {areaD && (
+            <motion.path
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.6 }}
+              d={areaD}
+              fill="url(#trendGradient)"
+            />
+          )}
 
-          {/* Curved trend line */}
+          {/* Animated line drawing */}
           {pathD && (
-            <path
+            <motion.path
+              initial={{ pathLength: 0, opacity: 0 }}
+              animate={{ pathLength: 1, opacity: 1 }}
+              transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
               d={pathD}
               fill="none"
               stroke="#456B43"
               strokeWidth="2.5"
               strokeLinecap="round"
-              className="transition-all duration-500"
             />
           )}
 
           {/* Points */}
           {points.map((p, idx) => (
-            <g key={idx}>
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r={p.amount > 0 ? 4 : 2}
-                fill={p.amount > 0 ? '#456B43' : '#DDE8D5'}
-                stroke="#FFFCF5"
-                strokeWidth="2"
-                onMouseEnter={() => setHoveredPoint(p)}
-                onMouseLeave={() => setHoveredPoint(null)}
-                className="cursor-pointer transition-transform hover:scale-150"
-              />
-            </g>
+            <motion.circle
+              key={idx}
+              initial={{ scale: 0 }}
+              animate={{ scale: 1 }}
+              transition={{ delay: 0.4 + idx * 0.02, type: 'spring' }}
+              cx={p.x}
+              cy={p.y}
+              r={p.amount > 0 ? 4 : 2}
+              fill={p.amount > 0 ? '#456B43' : '#DDE8D5'}
+              stroke="#FFFCF5"
+              strokeWidth="2"
+              onMouseEnter={() => setHoveredPoint(p)}
+              onMouseLeave={() => setHoveredPoint(null)}
+              className="cursor-pointer transition-transform hover:scale-150"
+            />
           ))}
         </svg>
 
         {/* Hover Tooltip */}
-        {hoveredPoint && (
-          <div
-            style={{
-              left: `${(hoveredPoint.x / width) * 100}%`,
-              top: `${(hoveredPoint.y / height) * 100}%`,
-            }}
-            className="absolute -translate-x-1/2 -translate-y-12 pointer-events-none z-20 bg-[#26382C] text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shadow-md whitespace-nowrap animate-fade-in"
-          >
-            {hoveredPoint.date}: ₹{hoveredPoint.amount.toLocaleString('en-IN')}
-          </div>
-        )}
+        <AnimatePresence>
+          {hoveredPoint && (
+            <motion.div
+              initial={{ opacity: 0, y: 4, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.15 }}
+              style={{
+                left: `${(hoveredPoint.x / width) * 100}%`,
+                top: `${(hoveredPoint.y / height) * 100}%`,
+              }}
+              className="absolute -translate-x-1/2 -translate-y-12 pointer-events-none z-20 bg-[#26382C] text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shadow-md whitespace-nowrap"
+            >
+              {hoveredPoint.date}: ₹{hoveredPoint.amount.toLocaleString('en-IN')}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Axis dates labels */}

@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { Transaction } from '../types/finance';
 
 export interface SproutBackupJSON {
@@ -27,6 +26,7 @@ export function exportToExcel(
   initialBalance: number,
   availableBalance: number
 ): void {
+  void import('xlsx').then((XLSX) => {
   const wb = XLSX.utils.book_new();
 
   // 1. Transactions Sheet
@@ -152,6 +152,7 @@ export function exportToExcel(
 
   const todayStr = new Date().toISOString().split('T')[0];
   XLSX.writeFile(wb, `Sprout_Financial_Journal_${todayStr}.xlsx`);
+  });
 }
 
 /**

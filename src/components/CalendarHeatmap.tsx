@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { motion } from 'motion/react';
 import type { Transaction } from '../types/finance';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -19,13 +20,10 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
     const now = new Date();
     const target = new Date(now.getFullYear(), now.getMonth() - currentMonthOffset, 1);
     const y = target.getFullYear();
-    const m = target.getMonth(); // 0-based
+    const m = target.getMonth();
 
-    const firstDayIndex = target.getDay(); // 0 is Sun
-    const adjustedFirstDay = firstDayIndex === 0 ? 6 : firstDayIndex - 1; // Mon=0..Sun=6
     const totalDaysInMonth = new Date(y, m + 1, 0).getDate();
 
-    // Map spending per date
     const spendingMap: { [date: string]: { total: number; count: number } } = {};
     transactions.forEach((t) => {
       if (t.type === 'expense') {
@@ -63,18 +61,22 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
       year: y,
       month: m,
       days: dayCells,
-      emptyLeadingSlots: adjustedFirstDay,
       monthLabel: label,
     };
   }, [transactions, currentMonthOffset]);
 
-  // Max spend for relative intensity shading
   const maxDaySpend = useMemo(() => {
     return Math.max(1, ...days.map((d) => d.spending));
   }, [days]);
 
   return (
-    <div className="bg-sprout-surface rounded-3xl p-5 sm:p-6 border border-[#E3DEC9] shadow-xs space-y-4 animate-fade-in">
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      className="bg-sprout-surface rounded-3xl p-5 sm:p-6 border border-[#E3DEC9] shadow-xs space-y-4 overflow-hidden"
+    >
       {/* Month Navigator Header */}
       <div className="flex items-center justify-between pb-3 border-b border-[#EAE5D8]">
         <div>
@@ -87,17 +89,19 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             onClick={() => setCurrentMonthOffset((prev) => prev + 1)}
             className="p-1.5 rounded-xl hover:bg-sprout-soft-green/50 text-sprout-muted hover:text-sprout-text cursor-pointer"
             title="Previous Month"
           >
             <ChevronLeft className="w-4 h-4" />
-          </button>
+          </motion.button>
           <span className="text-xs font-bold text-sprout-text min-w-[110px] text-center">
             {monthLabel}
           </span>
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             onClick={() => setCurrentMonthOffset((prev) => Math.max(0, prev - 1))}
             disabled={currentMonthOffset === 0}
             className={`p-1.5 rounded-xl transition-colors ${
@@ -108,7 +112,7 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
             title="Next Month"
           >
             <ChevronRight className="w-4 h-4" />
-          </button>
+          </motion.button>
         </div>
       </div>
 
@@ -125,17 +129,21 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
 
       {/* Days Matrix */}
       <div className="grid grid-cols-7 gap-1.5">
-        {/* Leading empty slots for alignment */}
-        {Array.from({ length: (days[0] ? (new Date(year, month, 1).getDay() === 0 ? 6 : new Date(year, month, 1).getDay() - 1) : 0) }).map((_, i) => (
+        {Array.from({
+          length: days[0]
+            ? new Date(year, month, 1).getDay() === 0
+              ? 6
+              : new Date(year, month, 1).getDay() - 1
+            : 0,
+        }).map((_, i) => (
           <div key={`empty-${i}`} className="h-9 sm:h-11 rounded-xl bg-transparent" />
         ))}
 
-        {days.map((item) => {
+        {days.map((item, idx) => {
           const isSelected = selectedDate === item.dateStr;
           const hasActivity = item.spending > 0 || item.count > 0;
           const intensity = hasActivity ? Math.min(1, item.spending / maxDaySpend) : 0;
 
-          // Gentle organic green opacity based on relative spend
           let bgStyle = '#FBF8F0';
           let borderStyle = '#EAE5D8';
           let textColor = '#26382C';
@@ -157,18 +165,23 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
           }
 
           return (
-            <button
+            <motion.button
               key={item.dateStr}
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: idx * 0.008 }}
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.95 }}
               onClick={() => onSelectDate(isSelected ? null : item.dateStr)}
               style={{
                 backgroundColor: isSelected ? '#E7C56A' : bgStyle,
                 borderColor: isSelected ? '#D1AB4A' : borderStyle,
                 color: isSelected ? '#1E2B23' : textColor,
               }}
-              className={`h-9 sm:h-11 rounded-xl border flex flex-col items-center justify-center p-1 transition-all cursor-pointer relative group ${
+              className={`h-9 sm:h-11 rounded-xl border flex flex-col items-center justify-center p-1 cursor-pointer relative group ${
                 isSelected
-                  ? 'ring-2 ring-sprout-primary shadow-xs scale-105 font-bold z-10'
-                  : 'hover:scale-105 hover:shadow-2xs'
+                  ? 'ring-2 ring-sprout-primary shadow-xs font-bold z-10'
+                  : 'hover:shadow-2xs'
               }`}
               title={`${item.dateStr}: ₹${item.spending.toLocaleString('en-IN')} (${item.count} entries)`}
             >
@@ -181,7 +194,7 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
               {item.isToday && (
                 <span className="absolute bottom-1 w-1 h-1 rounded-full bg-rose-500" />
               )}
-            </button>
+            </motion.button>
           );
         })}
       </div>
@@ -205,6 +218,6 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
           </button>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 };

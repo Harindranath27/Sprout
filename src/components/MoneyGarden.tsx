@@ -10,6 +10,7 @@ interface MoneyGardenProps {
 export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
   const [showJourneyModal, setShowJourneyModal] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const [showMilestoneConfetti, setShowMilestoneConfetti] = useState(false);
 
   // Compute unique active tracking days
   const activeDaysSet = new Set(transactions.map((t) => t.date));
@@ -42,6 +43,11 @@ export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
     { stage: 4, title: 'Abundant Garden', requiredDays: 10, desc: 'Effortless, natural relationship with money' },
   ];
 
+  const triggerCelebrate = () => {
+    setShowMilestoneConfetti(true);
+    setTimeout(() => setShowMilestoneConfetti(false), 2400);
+  };
+
   return (
     <>
       <div
@@ -52,12 +58,25 @@ export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
         {/* Decorative background glow */}
         <div className="absolute -top-12 -right-12 w-48 h-48 bg-sprout-soft-green/35 rounded-full blur-2xl pointer-events-none" />
 
+        {/* Milestone Celebration Toast / Particles */}
+        {showMilestoneConfetti && (
+          <div className="absolute inset-0 z-20 bg-sprout-primary/10 backdrop-blur-2xs flex items-center justify-center animate-fade-in pointer-events-none">
+            <div className="p-4 rounded-2xl bg-[#26382C] text-white text-xs font-bold shadow-xl flex items-center gap-2 animate-sprout-grow">
+              <Sparkles className="w-4 h-4 text-sprout-gold" />
+              <span>Garden Nourished! +1 Awareness Moment 🌱</span>
+            </div>
+          </div>
+        )}
+
         <div className="relative z-10 flex flex-col md:flex-row items-center gap-6">
           {/* Left: Interactive Garden Plant Artwork */}
           <div
-            onClick={() => setShowJourneyModal(true)}
-            className="w-48 sm:w-56 flex-shrink-0 flex items-center justify-center bg-gradient-to-b from-[#FAF6ED] to-[#EEF5EB] rounded-3xl p-3 border border-sprout-soft-green/60 shadow-2xs cursor-pointer group"
-            title="Click to view your Money Garden Journey"
+            onClick={() => {
+              triggerCelebrate();
+              setShowJourneyModal(true);
+            }}
+            className="w-48 sm:w-56 flex-shrink-0 flex items-center justify-center bg-gradient-to-b from-[#FAF6ED] to-[#EEF5EB] rounded-3xl p-3 border border-sprout-soft-green/60 shadow-2xs cursor-pointer group relative"
+            title="Click to nourish & view your Money Garden Journey"
           >
             <BotanicalGardenSVG
               level={level}
@@ -65,6 +84,9 @@ export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
               isHovered={isHovered}
               className="w-full h-auto"
             />
+            <div className="absolute bottom-2 text-[10px] font-semibold text-sprout-primary/70 opacity-0 group-hover:opacity-100 transition-opacity">
+              Tap to view journey
+            </div>
           </div>
 
           {/* Right: Garden Level & Insight */}
@@ -118,14 +140,14 @@ export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
             <div className="pt-2 flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-1.5 text-[11px] text-sprout-muted">
                 <Heart className="w-3.5 h-3.5 text-sprout-coral flex-shrink-0" />
-                <span>Sprout honors consistency, never punishing quiet days.</span>
+                <span>Every recorded day nurtures awareness, never punishing quiet days.</span>
               </div>
 
               <button
                 onClick={() => setShowJourneyModal(true)}
                 className="text-xs font-bold text-sprout-primary hover:text-sprout-primary-hover flex items-center gap-1 cursor-pointer transition-colors"
               >
-                <span>View Journey</span>
+                <span>Milestone Journey</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>

@@ -12,6 +12,8 @@ import {
   TrendingUp,
   Wallet,
   Compass,
+  ArrowDownRight,
+  ArrowUpRight,
 } from 'lucide-react';
 
 interface InsightsPageProps {
@@ -29,8 +31,8 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
   const [period, setPeriod] = useState<InsightPeriod>('month');
   const [selectedInspectCategory, setSelectedInspectCategory] = useState<string | null>(null);
 
-  // Helper date filtering for selected period
-  const { filteredTxs, periodLabel, prevPeriodTxs } = useMemo(() => {
+  // Helper date filtering for selected period & comparative prior period
+  const { filteredTxs, periodLabel, prevPeriodTxs, prevPeriodLabel } = useMemo(() => {
     const now = new Date();
     const curYear = now.getFullYear();
     const curMonth = now.getMonth(); // 0-based
@@ -40,6 +42,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
         filteredTxs: transactions,
         periodLabel: 'All Recorded Time',
         prevPeriodTxs: [],
+        prevPeriodLabel: '',
       };
     }
 
@@ -61,6 +64,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
         filteredTxs: cur,
         periodLabel: 'Last 7 Days',
         prevPeriodTxs: prev,
+        prevPeriodLabel: 'Previous 7 Days',
       };
     }
 
@@ -73,28 +77,37 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
       const prev = transactions.filter((t) => t.date.startsWith(lastMonthStr));
 
       const monthName = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const lastMonthName = lastMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
       return {
         filteredTxs: cur,
         periodLabel: monthName,
         prevPeriodTxs: prev,
+        prevPeriodLabel: lastMonthName,
       };
     }
 
     if (period === 'last_month') {
       const lastMonthDate = new Date(curYear, curMonth - 1, 1);
       const lastMonthStr = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}`;
+      const twoMonthsAgoDate = new Date(curYear, curMonth - 2, 1);
+      const twoMonthsAgoStr = `${twoMonthsAgoDate.getFullYear()}-${String(twoMonthsAgoDate.getMonth() + 1).padStart(2, '0')}`;
+
       const cur = transactions.filter((t) => t.date.startsWith(lastMonthStr));
+      const prev = transactions.filter((t) => t.date.startsWith(twoMonthsAgoStr));
+
       const monthName = lastMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const prevMonthName = twoMonthsAgoDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
       return {
         filteredTxs: cur,
         periodLabel: monthName,
-        prevPeriodTxs: [],
+        prevPeriodTxs: prev,
+        prevPeriodLabel: prevMonthName,
       };
     }
 
-    return { filteredTxs: transactions, periodLabel: 'All Records', prevPeriodTxs: [] };
+    return { filteredTxs: transactions, periodLabel: 'All Records', prevPeriodTxs: [], prevPeriodLabel: '' };
   }, [transactions, period]);
 
   // Insight 1: Money Story
@@ -135,7 +148,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
       .sort((a, b) => b.total - a.total);
   }, [filteredTxs, totalExpense]);
 
-  // Insight 3: Weekly / Period Comparison
+  // Insight 3: Period Comparison
   const prevPeriodExpense = prevPeriodTxs
     .filter((t) => t.type === 'expense')
     .reduce((s, t) => s + t.amount, 0);
@@ -511,20 +524,33 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
             )}
           </div>
 
-          {/* Period Comparison Card */}
-          {period === 'week' && prevPeriodExpense > 0 && (
+          {/* Period Comparison Card (supports week and month) */}
+          {prevPeriodExpense > 0 ? (
             <div className="bg-sprout-surface rounded-3xl p-6 border border-[#E3DEC9] shadow-sm">
               <span className="text-[10px] font-bold uppercase tracking-widest text-sprout-primary bg-sprout-soft-green px-2 py-0.5 rounded-full inline-block mb-1.5">
-                Week-over-Week
+                Comparison · vs {prevPeriodLabel}
               </span>
-              <h4 className="font-serif text-base font-bold text-sprout-text">
-                {comparisonDiff <= 0
-                  ? `You spent ₹${Math.abs(comparisonDiff).toLocaleString('en-IN')} less than last week.`
-                  : `You spent ₹${comparisonDiff.toLocaleString('en-IN')} more than last week.`}
+              <h4 className="font-serif text-base font-bold text-sprout-text flex items-center gap-1.5">
+                {comparisonDiff <= 0 ? (
+                  <>
+                    <ArrowDownRight className="w-4 h-4 text-sprout-primary" />
+                    <span>Spent ₹{Math.abs(comparisonDiff).toLocaleString('en-IN')} less than {prevPeriodLabel}</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpRight className="w-4 h-4 text-sprout-coral" />
+                    <span>Spent ₹{comparisonDiff.toLocaleString('en-IN')} more than {prevPeriodLabel}</span>
+                  </>
+                )}
               </h4>
               <p className="text-xs text-sprout-muted mt-1 leading-relaxed">
-                Prior week: ₹{prevPeriodExpense.toLocaleString('en-IN')} · Current: ₹{totalExpense.toLocaleString('en-IN')}. Sprout observes without judgment.
+                Prior: ₹{prevPeriodExpense.toLocaleString('en-IN')} · Current: ₹{totalExpense.toLocaleString('en-IN')}. Sprout observes patterns without judgment.
               </p>
+            </div>
+          ) : (
+            <div className="bg-sprout-surface rounded-3xl p-5 border border-[#E3DEC9] shadow-xs text-xs text-sprout-muted">
+              <span className="font-bold text-sprout-text block mb-1">Period Comparison</span>
+              Keep tracking across weeks and months to unlock natural comparative rhythms.
             </div>
           )}
 

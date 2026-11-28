@@ -274,7 +274,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-sprout-primary hover:bg-sprout-primary-hover text-white text-xs font-bold shadow-sm shadow-sprout-primary/20 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Add</span>
+            <span>Add</span>
           </button>
         </div>
       </div>
@@ -419,7 +419,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({
                   className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-sprout-primary text-white text-xs font-semibold hover:bg-sprout-primary-hover transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>+ Add expense</span>
+                  <span>Add expense</span>
                 </button>
               </div>
             </>

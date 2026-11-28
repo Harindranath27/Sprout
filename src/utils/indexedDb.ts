@@ -70,22 +70,17 @@ export async function idbSaveTransactions(transactions: Transaction[]): Promise<
 }
 
 export async function idbGetAllTransactions(): Promise<Transaction[]> {
-  try {
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction([STORE_TRANSACTIONS], 'readonly');
-      const store = tx.objectStore(STORE_TRANSACTIONS);
-      const request = store.getAll();
+  const db = await getDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_TRANSACTIONS], 'readonly');
+    const store = tx.objectStore(STORE_TRANSACTIONS);
+    const request = store.getAll();
 
-      request.onsuccess = () => {
-        resolve(request.result as Transaction[]);
-      };
-      request.onerror = () => reject(request.error);
-    });
-  } catch (err) {
-    console.warn('IndexedDB read warning:', err);
-    return [];
-  }
+    request.onsuccess = () => {
+      resolve(request.result as Transaction[]);
+    };
+    request.onerror = () => reject(request.error);
+  });
 }
 
 export async function idbSetMetadata(key: string, value: any): Promise<void> {

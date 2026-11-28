@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { AnimatedCounter } from './AnimatedCounter';
-import { Wallet, TrendingDown, CalendarDays, Pencil, Check, X } from 'lucide-react';
+import { Wallet, TrendingDown, CalendarDays, Pencil, Check, X, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 
 interface FinancialOverviewPanelProps {
   availableBalance: number;
   todaySpending: number;
   monthSpending: number;
   todayIncome?: number;
+  recentDailyAverage?: number; // Calculated recent daily average
   onUpdateInitialBalance?: (newInitial: number) => void;
 }
 
@@ -15,6 +16,7 @@ export const FinancialOverviewPanel: React.FC<FinancialOverviewPanelProps> = ({
   todaySpending,
   monthSpending,
   todayIncome = 0,
+  recentDailyAverage = 0,
   onUpdateInitialBalance,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
@@ -34,13 +36,16 @@ export const FinancialOverviewPanel: React.FC<FinancialOverviewPanelProps> = ({
     setIsEditing(false);
   };
 
+  // Safe daily comparison (only if average is meaningful > 0 and user has spent)
+  const spendingDiff = todaySpending - recentDailyAverage;
+
   return (
     <div className="bg-sprout-surface rounded-3xl border border-[#E3DEC9] shadow-sm overflow-hidden transition-all duration-300 hover:shadow-md">
       {/* Top Banner / Money Available Card */}
       <div className="relative p-6 sm:p-7 bg-gradient-to-br from-[#FFFCF5] via-[#FAF6ED] to-[#F1F6EC] border-b border-[#E8E3D3]">
         {/* Subtle decorative leaf accent in background */}
-        <div className="absolute top-2 right-3 pointer-events-none opacity-20 animate-leaf-flutter">
-          <svg width="110" height="110" viewBox="0 0 100 100" fill="none">
+        <div className="absolute top-4 right-5 pointer-events-none opacity-[0.12]" aria-hidden="true">
+          <svg width="76" height="76" viewBox="0 0 100 100" fill="none">
             <path
               d="M20 80 C20 40 50 20 80 20 C80 50 60 80 20 80 Z"
               fill="#456B43"
@@ -110,7 +115,7 @@ export const FinancialOverviewPanel: React.FC<FinancialOverviewPanelProps> = ({
 
       {/* Bottom Subdivided Metrics: Today's Spending & This Month */}
       <div className="grid grid-cols-2 divide-x divide-[#EAE5D8] bg-sprout-surface">
-        {/* Today's Spending */}
+        {/* Today's Spending with Recent Daily Average Comparison */}
         <div className="p-4 sm:p-5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase text-sprout-muted mb-1">
             <TrendingDown className="w-3.5 h-3.5 text-sprout-coral" />
@@ -119,12 +124,29 @@ export const FinancialOverviewPanel: React.FC<FinancialOverviewPanelProps> = ({
           <div className="text-xl sm:text-2xl font-bold text-sprout-text tracking-tight">
             <AnimatedCounter value={todaySpending} prefix="₹" />
           </div>
-          <div className="text-[11px] text-sprout-muted mt-0.5">
-            {todaySpending === 0
-              ? 'Nothing spent yet'
-              : todayIncome > 0
-              ? `+₹${todayIncome.toLocaleString('en-IN')} in`
-              : 'Your spending today'}
+
+          <div className="text-[11px] text-sprout-muted mt-1 leading-snug">
+            {todaySpending === 0 ? (
+              <span>Nothing spent yet</span>
+            ) : recentDailyAverage > 0 ? (
+              <span className="flex items-center gap-1">
+                {spendingDiff > 0 ? (
+                  <>
+                    <ArrowUpRight className="w-3 h-3 text-sprout-coral inline" />
+                    <span>₹{Math.round(spendingDiff)} over 7-day avg</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowDownRight className="w-3 h-3 text-sprout-primary inline" />
+                    <span>₹{Math.round(Math.abs(spendingDiff))} under 7-day avg</span>
+                  </>
+                )}
+              </span>
+            ) : todayIncome > 0 ? (
+              <span>+₹{todayIncome.toLocaleString('en-IN')} in</span>
+            ) : (
+              <span>Logged for today</span>
+            )}
           </div>
         </div>
 
@@ -137,7 +159,7 @@ export const FinancialOverviewPanel: React.FC<FinancialOverviewPanelProps> = ({
           <div className="text-xl sm:text-2xl font-bold text-sprout-text tracking-tight">
             <AnimatedCounter value={monthSpending} prefix="₹" />
           </div>
-          <div className="text-[11px] text-sprout-muted mt-0.5">
+          <div className="text-[11px] text-sprout-muted mt-1">
             Current month total
           </div>
         </div>

@@ -21,6 +21,8 @@ const STORAGE_KEYS = {
 export type StorageSaveStatus = 'saved' | 'saving' | 'error';
 
 export function useFinance() {
+  const [storageInitialized, setStorageInitialized] = useState(false);
+  const [indexedDbReady, setIndexedDbReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<StorageSaveStatus>('saved');
   const [lastBackupDate, setLastBackupDate] = useState<string | null>(() => {
     try {
@@ -36,9 +38,9 @@ export function useFinance() {
       if (saved) {
         return JSON.parse(saved);
       }
-      return INITIAL_SAMPLE_TRANSACTIONS;
+      return [];
     } catch {
-      return INITIAL_SAMPLE_TRANSACTIONS;
+      return [];
     }
   });
 
@@ -48,9 +50,9 @@ export function useFinance() {
       if (saved !== null) {
         return Number(saved);
       }
-      return INITIAL_SAMPLE_BALANCE + 620;
+      return 0;
     } catch {
-      return INITIAL_SAMPLE_BALANCE + 620;
+      return 0;
     }
   });
 
@@ -60,26 +62,32 @@ export function useFinance() {
     async function initIndexedDBStorage() {
       try {
         const idbTxs = await idbGetAllTransactions();
-        if (idbTxs && idbTxs.length > 0) {
-          // If IndexedDB already has transactions, sync if localstorage was empty
-          const lsData = localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
-          if (!lsData && isMounted) {
+        const [idbInitialBalance, idbBackupDate] = await Promise.all([
+          idbGetMetadata<number>('initialBalance'),
+          idbGetMetadata<string>('lastBackupDate'),
+        ]);
+        const lsData = localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+        const localBalance = localStorage.getItem(STORAGE_KEYS.INITIAL_BALANCE);
+        if (idbTxs.length > 0) {
+          // Existing local data is authoritative; restore from IndexedDB only when absent.
+          if (lsData === null && isMounted) {
             setTransactions(idbTxs);
           }
-        } else {
-          // First-time migration: Push current transactions to IndexedDB safely
-          if (transactions.length > 0) {
-            await idbSaveTransactions(transactions);
-            await idbSetMetadata('initialBalance', initialBalance);
-          }
+        } else if (lsData === null && isMounted) {
+          setTransactions([]);
+        }
+        if (localBalance === null && typeof idbInitialBalance === 'number' && isMounted) {
+          setInitialBalance(idbInitialBalance);
         }
 
-        const idbBackupDate = await idbGetMetadata<string>('lastBackupDate');
         if (idbBackupDate && isMounted && !lastBackupDate) {
           setLastBackupDate(idbBackupDate);
         }
+        if (isMounted) setIndexedDbReady(true);
       } catch (err) {
         console.warn('Initial storage check notice:', err);
+      } finally {
+        if (isMounted) setStorageInitialized(true);
       }
     }
     initIndexedDBStorage();
@@ -90,11 +98,12 @@ export function useFinance() {
 
   // Save to both LocalStorage AND IndexedDB whenever transactions change
   useEffect(() => {
+    if (!storageInitialized) return;
     setSaveStatus('saving');
     const timer = setTimeout(async () => {
       try {
         localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions));
-        await idbSaveTransactions(transactions);
+        if (indexedDbReady) await idbSaveTransactions(transactions);
         setSaveStatus('saved');
       } catch (e) {
         console.error('Failed to persist transactions', e);
@@ -103,17 +112,18 @@ export function useFinance() {
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [transactions]);
+  }, [transactions, storageInitialized, indexedDbReady]);
 
   // Save initial balance to both
   useEffect(() => {
+    if (!storageInitialized) return;
     try {
       localStorage.setItem(STORAGE_KEYS.INITIAL_BALANCE, initialBalance.toString());
-      idbSetMetadata('initialBalance', initialBalance);
+      if (indexedDbReady) void idbSetMetadata('initialBalance', initialBalance);
     } catch (e) {
       console.error('Failed to save initial balance to localStorage', e);
     }
-  }, [initialBalance]);
+  }, [initialBalance, storageInitialized, indexedDbReady]);
 
   const recordBackupTimestamp = useCallback((dateStr: string) => {
     setLastBackupDate(dateStr);

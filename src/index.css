@@ -142,3 +142,11 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-motion,
+  .ambient-motion * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
