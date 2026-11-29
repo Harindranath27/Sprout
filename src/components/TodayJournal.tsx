@@ -7,7 +7,7 @@ import { Plus, Coffee, Sprout } from 'lucide-react';
 interface TodayJournalProps {
   transactions: Transaction[];
   onEditTransaction: (tx: Transaction) => void;
-  onDeleteTransaction: (id: string) => void;
+  onDeleteTransaction: (id: string) => void | Promise<void>;
   onOpenAddModal: () => void;
 }
 

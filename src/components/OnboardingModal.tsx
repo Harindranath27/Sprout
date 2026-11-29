@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { SproutBrandLockup } from './BrandLogo';
-import { Sparkles, ArrowRight, Wallet } from 'lucide-react';
+import { Sparkles, ArrowRight, Wallet, AlertCircle, LoaderCircle } from 'lucide-react';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface OnboardingModalProps {
   isOpen: boolean;
-  onComplete: (customStartingBalance?: number) => void;
-  onSkip: () => void;
+  onComplete: (customStartingBalance?: number) => Promise<void>;
+  onSkip: () => Promise<void>;
   currentInitialBalance: number;
 }
 
@@ -15,32 +16,47 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   onSkip,
   currentInitialBalance,
 }) => {
+  useModalScrollLock(isOpen);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [startingBalanceInput, setStartingBalanceInput] = useState<string>(
     currentInitialBalance > 0 ? currentInitialBalance.toString() : ''
   );
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleFinish = () => {
-    const parsed = parseFloat(startingBalanceInput);
-    if (!isNaN(parsed) && parsed >= 0) {
-      onComplete(parsed);
-    } else {
-      onComplete();
+  const runSave = async (action: () => Promise<void>) => {
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await action();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not save your setup. Please try again.');
+    } finally {
+      setIsSaving(false);
     }
   };
+
+  const handleFinish = () => {
+    const parsed = parseFloat(startingBalanceInput);
+    void runSave(() => !isNaN(parsed) && parsed >= 0 ? onComplete(parsed) : onComplete());
+  };
+
+  const handleSkip = () => { void runSave(onSkip); };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-[#26382C]/50 backdrop-blur-xs transition-opacity duration-300"
-        onClick={onSkip}
+        onClick={() => { if (!isSaving) handleSkip(); }}
       />
 
       {/* Modal Card */}
-      <div className="relative w-full max-w-lg bg-sprout-surface rounded-3xl p-6 sm:p-8 border border-[#E3DEC9] shadow-2xl z-10 animate-slide-up space-y-6">
+      <div role="dialog" aria-modal="true" aria-labelledby="onboarding-modal-title" className="sprout-modal-panel relative w-full max-w-lg rounded-3xl border border-[#E3DEC9] bg-sprout-surface p-5 sm:p-8 shadow-2xl z-10 animate-slide-up space-y-6">
+        <h1 id="onboarding-modal-title" className="sr-only">Welcome to Sprout</h1>
+        {saveError && <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs leading-relaxed text-rose-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{saveError}</div>}
         {/* Top skip & progress */}
         <div className="flex items-center justify-between pb-3 border-b border-[#EAE5D8]">
           <div className="flex items-center gap-1.5">
@@ -62,8 +78,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           </div>
 
           <button
-            onClick={onSkip}
-            className="text-xs font-bold text-sprout-muted hover:text-sprout-text transition-colors cursor-pointer"
+            onClick={handleSkip}
+            disabled={isSaving}
+            className="text-xs font-bold text-sprout-muted hover:text-sprout-text transition-colors cursor-pointer disabled:opacity-50"
           >
             Skip for now
           </button>
@@ -197,7 +214,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <span className="text-base">🛡️</span>
                 <p className="font-bold text-sprout-text">Data Safety</p>
                 <p className="text-[11px] text-sprout-muted leading-tight">
-                  Saved only in this browser; export backups to move records between devices.
+                  Saved privately to your Sprout account and available when you sign in.
                 </p>
               </div>
             </div>
@@ -207,8 +224,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 onClick={handleFinish}
                 className="w-full py-4 px-6 rounded-2xl bg-sprout-primary hover:bg-sprout-primary-hover text-white font-bold text-sm shadow-md shadow-sprout-primary/20 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
-                <span>Enter Your Sprout Companion</span>
-                <Sparkles className="w-4 h-4 text-sprout-yellow" />
+                <span>{isSaving ? 'Saving your setup…' : 'Enter Your Sprout Companion'}</span>
+                {isSaving ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4 text-sprout-yellow" />}
               </button>
             </div>
           </div>

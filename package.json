@@ -7,9 +7,14 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "npm run test:accounting && npm run test:cloud && npm run test:audit",
+    "test:accounting": "node --experimental-strip-types --test tests/accounting.test.mjs",
+    "test:cloud": "node --experimental-strip-types --test tests/cloudFinanceRepository.test.mjs",
+    "test:audit": "node --experimental-strip-types --test tests/legacyAudit.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
     "@tailwindcss/vite": "^4.3.5",
     "lucide-react": "^1.83.0",
     "motion": "^14.14.0",

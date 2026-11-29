@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import type { Transaction } from '../types/finance';
-import { CATEGORIES } from '../constants/finance';
+import { ALL_CATEGORY_META, TRACKED_ACCOUNTS } from '../constants/finance';
 import { Trash2, Edit3 } from 'lucide-react';
+import { getTransactionTimeInput } from '../utils/dateUtils';
 
 interface TransactionItemProps {
   transaction: Transaction;
   onEdit: (tx: Transaction) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => void | Promise<void>;
 }
 
 export const TransactionItem: React.FC<TransactionItemProps> = ({
@@ -16,24 +17,30 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
 }) => {
   const [isDeleting, setIsDeleting] = useState(false);
   const isExpense = transaction.type === 'expense';
-  const foundCategory = CATEGORIES.find((c) => c.label === transaction.category);
+  const foundCategory = ALL_CATEGORY_META.find((c) => c.label === transaction.category);
   const emoji = foundCategory ? foundCategory.emoji : '🌱';
+  const accountName = TRACKED_ACCOUNTS.find((account) => account.id === transaction.account)?.label;
+  const transferToName = TRACKED_ACCOUNTS.find((account) => account.id === transaction.transferToAccount)?.label;
 
   const formattedTime = React.useMemo(() => {
-    if (!transaction.createdAt) return null;
-    const date = new Date(transaction.createdAt);
-    return date.toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
+    const time = getTransactionTimeInput(transaction.date, transaction.createdAt);
+    if (!time) return null;
+    const [hours, minutes] = time.split(':').map(Number);
+    const displayTime = new Date(2000, 0, 1, hours, minutes).toLocaleTimeString('en-US', {
+      hour: 'numeric', minute: '2-digit', hour12: true,
     });
-  }, [transaction.createdAt]);
+    return displayTime;
+  }, [transaction.date, transaction.createdAt]);
 
-  const handleDeleteClick = () => {
+  const handleDeleteClick = async () => {
+    if (isDeleting) return;
     setIsDeleting(true);
-    setTimeout(() => {
-      onDelete(transaction.id);
-    }, 280);
+    await new Promise((resolve) => setTimeout(resolve, 280));
+    try {
+      await onDelete(transaction.id);
+    } catch {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -69,8 +76,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
               {transaction.category}
             </span>
             <span>·</span>
-            <span className="bg-[#EFEAE0] px-2 py-0.5 rounded-md text-[11px] text-sprout-text font-medium">
-              {transaction.paymentMethod}
+              <span className="bg-[#EFEAE0] px-2 py-0.5 rounded-md text-[11px] text-sprout-text font-medium">
+              {transaction.type === 'transfer' ? `${accountName ?? 'Unassigned'} → ${transferToName ?? 'Unassigned'}` : accountName ?? transaction.paymentMethod}
             </span>
             {formattedTime && (
               <>
@@ -90,7 +97,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
               isExpense ? 'text-sprout-text' : 'text-sprout-primary'
             }`}
           >
-            {isExpense ? '−₹' : '+₹'}
+            {transaction.type === 'transfer' ? '↔₹' : isExpense ? '−₹' : '+₹'}
             {transaction.amount.toLocaleString('en-IN')}
           </span>
         </div>
@@ -99,6 +106,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
         <div className="flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
           <button
             onClick={() => onEdit(transaction)}
+            disabled={isDeleting}
             className="text-sprout-muted hover:text-sprout-primary p-2 rounded-xl hover:bg-sprout-soft-green/40 transition-colors cursor-pointer"
             title="Edit entry"
             aria-label="Edit entry"
@@ -107,6 +115,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
           </button>
           <button
             onClick={handleDeleteClick}
+            disabled={isDeleting}
             className="text-sprout-muted hover:text-rose-600 p-2 rounded-xl hover:bg-rose-50 transition-colors cursor-pointer"
             title="Delete entry"
             aria-label="Delete entry"

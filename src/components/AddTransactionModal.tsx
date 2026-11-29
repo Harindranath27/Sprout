@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import type {
   TransactionType,
   Category,
-  PaymentMethod,
+  AccountId,
   Transaction,
 } from '../types/finance';
-import { CATEGORIES, PAYMENT_METHODS } from '../constants/finance';
+import { CATEGORIES, INCOME_CATEGORIES, TRACKED_ACCOUNTS } from '../constants/finance';
 import { getTodayDateString } from '../utils/formatters';
 import { X, ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface AddTransactionModalProps {
   isOpen: boolean;
@@ -20,13 +21,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   onClose,
   onAddTransaction,
 }) => {
+  useModalScrollLock(isOpen);
   const [type, setType] = useState<TransactionType>('expense');
   const [amount, setAmount] = useState<string>('');
-  const [category, setCategory] = useState<Category>('Food & Drinks');
+  const [category, setCategory] = useState<Category>('Food & Dining');
   const [description, setDescription] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [account, setAccount] = useState<AccountId>('upi');
   const [date, setDate] = useState<string>(getTodayDateString());
   const [error, setError] = useState<string>('');
+  const activeCategories = type === 'income' ? INCOME_CATEGORIES : CATEGORIES;
 
   if (!isOpen) return null;
 
@@ -44,7 +47,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       type,
       category,
       description: description.trim() || category,
-      paymentMethod,
+      paymentMethod: account === 'cash' ? 'Cash' : account === 'bank' ? 'Bank Account' : 'UPI / GPay',
+      account,
       date: date || getTodayDateString(),
     });
 
@@ -56,7 +60,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-none">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-sprout-text/30 backdrop-blur-[2px] transition-opacity"
@@ -64,11 +68,11 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       />
 
       {/* Modal / Bottom Sheet */}
-      <div className="relative w-full max-w-lg bg-sprout-surface rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#e8e4d8] p-6 sm:p-7 z-10 max-h-[92vh] overflow-y-auto animate-slide-up">
+      <div role="dialog" aria-modal="true" aria-labelledby="add-transaction-modal-title" className="sprout-modal-panel relative w-full max-w-lg bg-sprout-surface rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#e8e4d8] p-5 sm:p-7 z-10 animate-slide-up">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-sprout-soft-green/40">
           <div>
-            <h3 className="text-xl font-bold text-sprout-text">
+            <h3 id="add-transaction-modal-title" className="text-xl font-bold text-sprout-text">
               Log an entry
             </h3>
             <p className="text-xs text-sprout-muted mt-0.5">
@@ -89,7 +93,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           <div className="grid grid-cols-2 gap-2 p-1 bg-sprout-bg rounded-2xl border border-[#e6e2d5]">
             <button
               type="button"
-              onClick={() => setType('expense')}
+              onClick={() => { setType('expense'); setCategory('Food & Dining'); }}
               className={`py-2 px-4 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
                 type === 'expense'
                   ? 'bg-sprout-surface text-sprout-text shadow-sm'
@@ -101,7 +105,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setType('income')}
+              onClick={() => { setType('income'); setCategory('Salary'); }}
               className={`py-2 px-4 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
                 type === 'income'
                   ? 'bg-sprout-surface text-sprout-primary shadow-sm'
@@ -142,10 +146,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           {/* Category selection */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-sprout-muted mb-2">
-              Category
+              {type === 'expense' ? 'Where did you spend this money?' : 'Where did this money come from?'}
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1">
-              {CATEGORIES.map((cat) => {
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pr-1">
+              {activeCategories.map((cat) => {
                 const isSelected = category === cat.label;
                 return (
                   <button
@@ -180,20 +184,20 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             />
           </div>
 
-          {/* Payment Method & Date */}
+          {/* Account & Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-sprout-muted mb-1.5">
-                Payment Method
+                {type === 'income' ? 'Received into' : 'Paid from'}
               </label>
               <select
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                value={account}
+                onChange={(e) => setAccount(e.target.value as AccountId)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#ded8c7] bg-white text-sm text-sprout-text focus:outline-none focus:border-sprout-primary"
               >
-                {PAYMENT_METHODS.map((pm) => (
-                  <option key={pm} value={pm}>
-                    {pm}
+                {TRACKED_ACCOUNTS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
                   </option>
                 ))}
               </select>
@@ -218,7 +222,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               type="submit"
               className="w-full py-3.5 px-6 rounded-2xl bg-sprout-primary hover:bg-sprout-primary-hover text-white font-semibold text-base shadow-md shadow-sprout-primary/20 transition-all active:scale-[0.99] flex items-center justify-center gap-2"
             >
-              <span>Record {type === 'expense' ? 'Expense' : 'Income'}</span>
+              <span>Record {type === 'expense' ? 'Expense' : type === 'income' ? 'Income' : 'Transfer'}</span>
               <span>🌱</span>
             </button>
           </div>

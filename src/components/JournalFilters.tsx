@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Category, PaymentMethod, TransactionType } from '../types/finance';
-import { CATEGORIES, PAYMENT_METHODS } from '../constants/finance';
+import { CATEGORIES, INCOME_CATEGORIES, LEGACY_CATEGORY_META, PAYMENT_METHODS } from '../constants/finance';
 import { Search, X, SlidersHorizontal } from 'lucide-react';
 
 interface JournalFiltersProps {
@@ -14,6 +14,7 @@ interface JournalFiltersProps {
   onPaymentMethodChange: (p: PaymentMethod | 'all') => void;
   onResetFilters: () => void;
   hasActiveFilters: boolean;
+  onTypeSelection?: (t: TransactionType | 'all') => void;
 }
 
 export const JournalFilters: React.FC<JournalFiltersProps> = ({
@@ -27,7 +28,18 @@ export const JournalFilters: React.FC<JournalFiltersProps> = ({
   onPaymentMethodChange,
   onResetFilters,
   hasActiveFilters,
+  onTypeSelection,
 }) => {
+  const categoryGroups = selectedType === 'expense'
+    ? [{ label: 'Expenses', items: [...CATEGORIES, ...LEGACY_CATEGORY_META] }]
+    : selectedType === 'income'
+    ? [{ label: 'Income', items: INCOME_CATEGORIES }]
+    : selectedType === 'transfer'
+    ? []
+    : [
+        { label: 'Expenses', items: [...CATEGORIES, ...LEGACY_CATEGORY_META] },
+        { label: 'Income', items: INCOME_CATEGORIES },
+      ];
   return (
     <div className="bg-sprout-surface rounded-3xl p-5 border border-[#E3DEC9] shadow-xs space-y-3.5">
       {/* Search Input */}
@@ -61,12 +73,13 @@ export const JournalFilters: React.FC<JournalFiltersProps> = ({
         {/* Type Filter */}
         <select
           value={selectedType}
-          onChange={(e) => onTypeChange(e.target.value as TransactionType | 'all')}
+          onChange={(e) => (onTypeSelection ?? onTypeChange)(e.target.value as TransactionType | 'all')}
           className="text-xs bg-white border border-[#DED8C7] rounded-xl px-3 py-1.5 text-sprout-text font-medium focus:outline-none focus:border-sprout-primary cursor-pointer shadow-2xs"
         >
           <option value="all">All Types</option>
           <option value="expense">Expenses Only</option>
           <option value="income">Income Only</option>
+          <option value="transfer">Transfers Only</option>
         </select>
 
         {/* Category Filter */}
@@ -76,11 +89,9 @@ export const JournalFilters: React.FC<JournalFiltersProps> = ({
           className="text-xs bg-white border border-[#DED8C7] rounded-xl px-3 py-1.5 text-sprout-text font-medium focus:outline-none focus:border-sprout-primary max-w-[140px] sm:max-w-none cursor-pointer shadow-2xs"
         >
           <option value="all">All Categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.label} value={c.label}>
-              {c.emoji} {c.label}
-            </option>
-          ))}
+          {categoryGroups.map((group) => <optgroup key={group.label} label={group.label}>
+            {group.items.map((c) => <option key={`${group.label}-${c.label}`} value={c.label}>{c.emoji} {c.label}</option>)}
+          </optgroup>)}
         </select>
 
         {/* Payment Method Filter */}

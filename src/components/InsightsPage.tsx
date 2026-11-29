@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import type { Transaction } from '../types/finance';
-import { CATEGORIES } from '../constants/finance';
-import { formatCurrency } from '../utils/formatters';
+import { ALL_CATEGORY_META, INCOME_CATEGORIES } from '../constants/finance';
+import { formatCurrency, getTodayDateString } from '../utils/formatters';
+import { addDaysToDateKey, filterTransactionsByDateRange, getTransactionDateKey, getTransactionWeekday } from '../utils/dateUtils';
 import { MoneyGarden } from './MoneyGarden';
 import { SpendingTrendChart } from './SpendingTrendChart';
 import { AnimatedCounter } from './AnimatedCounter';
@@ -30,6 +31,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
 }) => {
   const [period, setPeriod] = useState<InsightPeriod>('month');
   const [selectedInspectCategory, setSelectedInspectCategory] = useState<string | null>(null);
+  const [categoryView, setCategoryView] = useState<'expense' | 'income'>('expense');
 
   // Helper date filtering for selected period & comparative prior period
   const { filteredTxs, periodLabel, prevPeriodTxs, prevPeriodLabel } = useMemo(() => {
@@ -47,18 +49,12 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
     }
 
     if (period === 'week') {
-      const weekAgo = new Date();
-      weekAgo.setDate(now.getDate() - 7);
-      const twoWeeksAgo = new Date();
-      twoWeeksAgo.setDate(now.getDate() - 14);
-
-      const fmt = (d: Date) => d.toISOString().split('T')[0];
-      const todayStr = fmt(now);
-      const weekAgoStr = fmt(weekAgo);
-      const twoWeeksAgoStr = fmt(twoWeeksAgo);
-
-      const cur = transactions.filter((t) => t.date >= weekAgoStr && t.date <= todayStr);
-      const prev = transactions.filter((t) => t.date >= twoWeeksAgoStr && t.date < weekAgoStr);
+      const todayStr = getTodayDateString();
+      const weekStart = addDaysToDateKey(todayStr, -6);
+      const prevStart = addDaysToDateKey(todayStr, -13);
+      const prevEnd = addDaysToDateKey(todayStr, -7);
+      const cur = filterTransactionsByDateRange(transactions, weekStart, todayStr);
+      const prev = filterTransactionsByDateRange(transactions, prevStart, prevEnd);
 
       return {
         filteredTxs: cur,
@@ -73,8 +69,8 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
       const lastMonthDate = new Date(curYear, curMonth - 1, 1);
       const lastMonthStr = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
-      const cur = transactions.filter((t) => t.date.startsWith(curMonthStr));
-      const prev = transactions.filter((t) => t.date.startsWith(lastMonthStr));
+      const cur = transactions.filter((t) => getTransactionDateKey(t.date)?.startsWith(curMonthStr));
+      const prev = transactions.filter((t) => getTransactionDateKey(t.date)?.startsWith(lastMonthStr));
 
       const monthName = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
       const lastMonthName = lastMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -93,8 +89,8 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
       const twoMonthsAgoDate = new Date(curYear, curMonth - 2, 1);
       const twoMonthsAgoStr = `${twoMonthsAgoDate.getFullYear()}-${String(twoMonthsAgoDate.getMonth() + 1).padStart(2, '0')}`;
 
-      const cur = transactions.filter((t) => t.date.startsWith(lastMonthStr));
-      const prev = transactions.filter((t) => t.date.startsWith(twoMonthsAgoStr));
+      const cur = transactions.filter((t) => getTransactionDateKey(t.date)?.startsWith(lastMonthStr));
+      const prev = transactions.filter((t) => getTransactionDateKey(t.date)?.startsWith(twoMonthsAgoStr));
 
       const monthName = lastMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
       const prevMonthName = twoMonthsAgoDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -134,7 +130,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
 
     return Object.entries(map)
       .map(([cat, data]) => {
-        const found = CATEGORIES.find((c) => c.label === cat);
+        const found = ALL_CATEGORY_META.find((c) => c.label === cat);
         return {
           category: cat,
           total: data.total,
@@ -147,6 +143,22 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
       })
       .sort((a, b) => b.total - a.total);
   }, [filteredTxs, totalExpense]);
+
+  const incomeCategoryRanking = useMemo(() => {
+    const map: Record<string, { total: number; count: number }> = {};
+    filteredTxs.filter((t) => t.type === 'income').forEach((t) => {
+      if (!map[t.category]) map[t.category] = { total: 0, count: 0 };
+      map[t.category].total += t.amount;
+      map[t.category].count += 1;
+    });
+    const total = filteredTxs.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+    return Object.entries(map).map(([category, data]) => {
+      const found = [...INCOME_CATEGORIES, ...ALL_CATEGORY_META].find((item) => item.label === category);
+      return { category, total: data.total, count: data.count, percentage: total > 0 ? Math.round((data.total / total) * 100) : 0, emoji: found?.emoji ?? '🌱', bgLight: found?.bgLight ?? '#F4F2EB', textColor: found?.textColor ?? '#456B43' };
+    }).sort((a, b) => b.total - a.total);
+  }, [filteredTxs]);
+  const displayedCategoryRanking = categoryView === 'expense' ? categoryRanking : incomeCategoryRanking;
+  const displayedCategoryTotal = categoryView === 'expense' ? totalExpense : totalIncome;
 
   // Insight 3: Period Comparison
   const prevPeriodExpense = prevPeriodTxs
@@ -170,8 +182,8 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
     filteredTxs
       .filter((t) => t.type === 'expense')
       .forEach((t) => {
-        const [y, m, d] = t.date.split('-').map(Number);
-        const dayIdx = new Date(y, m - 1, d).getDay(); // 0 is Sun
+        const dayIdx = getTransactionWeekday(t.date);
+        if (dayIdx === null) return;
         const adjustedIdx = dayIdx === 0 ? 6 : dayIdx - 1; // Mon=0..Sun=6
         days[adjustedIdx].total += t.amount;
         days[adjustedIdx].count += 1;
@@ -234,7 +246,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
     return list;
   }, [filteredTxs, categoryRanking, spendingRhythm]);
 
-  const activeDaysCount = new Set(filteredTxs.filter((t) => t.type === 'expense').map((t) => t.date)).size;
+  const activeDaysCount = new Set(filteredTxs.filter((t) => t.type === 'expense').map((t) => getTransactionDateKey(t.date)).filter(Boolean)).size;
   const avgPerActiveDay = activeDaysCount > 0 ? Math.round(totalExpense / activeDaysCount) : 0;
 
   return (
@@ -380,20 +392,25 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
           <div className="flex items-center justify-between pb-3 border-b border-[#EAE5D8]">
             <div>
               <h3 className="font-serif text-lg sm:text-xl font-bold text-sprout-text">
-                Where Your Money Went
+                {categoryView === 'expense' ? 'Where Your Money Went' : 'Where Your Money Came From'}
               </h3>
               <p className="text-xs text-sprout-muted">
                 Tap any category to inspect related transactions
               </p>
             </div>
             <span className="text-xs font-bold text-sprout-primary">
-              {formatCurrency(totalExpense)} total
+              {formatCurrency(displayedCategoryTotal)} total
             </span>
           </div>
 
-          {categoryRanking.length > 0 ? (
+          <div className="flex gap-1 rounded-xl bg-[#F4F1E8] p-1 w-fit">
+            <button onClick={() => { setCategoryView('expense'); setSelectedInspectCategory(null); }} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${categoryView === 'expense' ? 'bg-white text-sprout-text shadow-xs' : 'text-sprout-muted'}`}>Expenses</button>
+            <button onClick={() => { setCategoryView('income'); setSelectedInspectCategory(null); }} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${categoryView === 'income' ? 'bg-white text-sprout-text shadow-xs' : 'text-sprout-muted'}`}>Income</button>
+          </div>
+
+          {displayedCategoryRanking.length > 0 ? (
             <div className="space-y-3">
-              {categoryRanking.map((cat) => (
+              {displayedCategoryRanking.map((cat) => (
                 <div
                   key={cat.category}
                   onClick={() =>
@@ -444,7 +461,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                       </div>
                       <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
                         {filteredTxs
-                          .filter((t) => t.category === cat.category && t.type === 'expense')
+                          .filter((t) => t.category === cat.category && t.type === categoryView)
                           .map((t) => (
                             <div
                               key={t.id}
@@ -464,7 +481,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
             </div>
           ) : (
             <div className="p-8 text-center text-xs text-sprout-muted border border-dashed rounded-2xl">
-              No expenses recorded in {periodLabel}.
+              No {categoryView === 'expense' ? 'expenses' : 'income'} recorded in {periodLabel}.
             </div>
           )}
         </div>

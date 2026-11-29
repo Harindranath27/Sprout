@@ -12,11 +12,12 @@ import { TransactionGroup } from './TransactionGroup';
 import { CalendarHeatmap } from './CalendarHeatmap';
 import { Plus, BookOpen, SearchX, Calendar } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
+import { filterTransactionsByDateRange, groupTransactionsByDate } from '../utils/dateUtils';
 
 interface JournalPageProps {
   transactions: Transaction[];
   onEditTransaction: (tx: Transaction) => void;
-  onDeleteTransaction: (id: string) => void;
+  onDeleteTransaction: (id: string) => void | Promise<void>;
   onOpenAddModal: () => void;
 }
 
@@ -149,12 +150,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({
   }, [datePreset, periodOffset, selectedCalendarDate]);
 
   const filteredTransactions = useMemo(() => {
-    return transactions.filter((tx) => {
-      if (startDate && endDate) {
-        if (tx.date < startDate || tx.date > endDate) {
-          return false;
-        }
-      }
+    return filterTransactionsByDateRange(transactions, startDate, endDate).filter((tx) => {
 
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase().trim();
@@ -190,26 +186,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({
   ]);
 
   const groupedTransactions = useMemo(() => {
-    const groups: { [date: string]: Transaction[] } = {};
-
-    const sorted = [...filteredTransactions].sort((a, b) => {
-      if (b.date !== a.date) {
-        return b.date.localeCompare(a.date);
-      }
-      return b.createdAt - a.createdAt;
-    });
-
-    sorted.forEach((tx) => {
-      if (!groups[tx.date]) {
-        groups[tx.date] = [];
-      }
-      groups[tx.date].push(tx);
-    });
-
-    return Object.entries(groups).map(([date, txs]) => ({
-      date,
-      transactions: txs,
-    }));
+    return groupTransactionsByDate(filteredTransactions);
   }, [filteredTransactions]);
 
   const totalExpenses = useMemo(() => {
@@ -310,6 +287,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({
         onSearchChange={setSearchQuery}
         selectedType={selectedType}
         onTypeChange={setSelectedType}
+          onTypeSelection={(nextType) => { setSelectedType(nextType); setSelectedCategory('all'); }}
         selectedCategory={selectedCategory}
         onCategoryChange={setSelectedCategory}
         selectedPaymentMethod={selectedPaymentMethod}

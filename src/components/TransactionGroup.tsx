@@ -2,12 +2,13 @@ import React from 'react';
 import type { Transaction } from '../types/finance';
 import { TransactionItem } from './TransactionItem';
 import { formatCurrency } from '../utils/formatters';
+import { getTransactionDateKey } from '../utils/dateUtils';
 
 interface TransactionGroupProps {
   dateStr: string;
   transactions: Transaction[];
   onEdit: (tx: Transaction) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => void | Promise<void>;
 }
 
 export const TransactionGroup: React.FC<TransactionGroupProps> = ({
@@ -17,8 +18,10 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   onDelete,
 }) => {
   const getReadableDateLabel = (dateString: string): string => {
+    const dateKey = getTransactionDateKey(dateString);
+    if (!dateKey) return 'Unknown date';
     const today = new Date();
-    const [y, m, d] = dateString.split('-').map(Number);
+    const [y, m, d] = dateKey.split('-').map(Number);
     const target = new Date(y, m - 1, d);
 
     const todayPure = new Date(today.getFullYear(), today.getMonth(), today.getDate());

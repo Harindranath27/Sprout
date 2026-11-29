@@ -2,6 +2,8 @@ import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import type { Transaction } from '../types/finance';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { getTransactionDateKey } from '../utils/dateUtils';
+import { getTodayDateString } from '../utils/formatters';
 
 interface CalendarHeatmapProps {
   transactions: Transaction[];
@@ -27,9 +29,11 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
     const spendingMap: { [date: string]: { total: number; count: number } } = {};
     transactions.forEach((t) => {
       if (t.type === 'expense') {
-        if (!spendingMap[t.date]) spendingMap[t.date] = { total: 0, count: 0 };
-        spendingMap[t.date].total += t.amount;
-        spendingMap[t.date].count += 1;
+        const dateKey = getTransactionDateKey(t.date);
+        if (!dateKey) return;
+        if (!spendingMap[dateKey]) spendingMap[dateKey] = { total: 0, count: 0 };
+        spendingMap[dateKey].total += t.amount;
+        spendingMap[dateKey].count += 1;
       }
     });
 
@@ -41,7 +45,7 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
       isToday: boolean;
     }[] = [];
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayDateString();
 
     for (let d = 1; d <= totalDaysInMonth; d++) {
       const dateStr = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;

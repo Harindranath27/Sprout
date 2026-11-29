@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Transaction } from '../types/finance';
-import { CATEGORIES } from '../constants/finance';
+import { ALL_CATEGORY_META, TRACKED_ACCOUNTS } from '../constants/finance';
 import { Trash2 } from 'lucide-react';
 
 interface JournalProps {
@@ -13,7 +13,7 @@ export const Journal: React.FC<JournalProps> = ({
   onDeleteTransaction,
 }) => {
   const getCategoryEmoji = (categoryName: string) => {
-    const found = CATEGORIES.find((c) => c.label === categoryName);
+    const found = ALL_CATEGORY_META.find((c) => c.label === categoryName);
     return found ? found.emoji : '🌱';
   };
 
@@ -42,6 +42,8 @@ export const Journal: React.FC<JournalProps> = ({
         <div className="space-y-2.5">
           {transactions.map((tx) => {
             const isExpense = tx.type === 'expense';
+            const accountName = TRACKED_ACCOUNTS.find((account) => account.id === tx.account)?.label;
+            const transferToName = TRACKED_ACCOUNTS.find((account) => account.id === tx.transferToAccount)?.label;
             return (
               <div
                 key={tx.id}
@@ -67,7 +69,7 @@ export const Journal: React.FC<JournalProps> = ({
                       <span className="truncate">{tx.category}</span>
                       <span>·</span>
                       <span className="bg-[#ede9dc] px-1.5 py-0.2 rounded text-[11px] text-sprout-muted font-medium">
-                        {tx.paymentMethod}
+                        {tx.type === 'transfer' ? `${accountName ?? 'Unassigned'} → ${transferToName ?? 'Unassigned'}` : accountName ?? tx.paymentMethod}
                       </span>
                     </div>
                   </div>
@@ -83,7 +85,7 @@ export const Journal: React.FC<JournalProps> = ({
                           : 'text-sprout-primary'
                       }`}
                     >
-                      {isExpense ? '−₹' : '+₹'}
+                          {tx.type === 'transfer' ? '↔₹' : isExpense ? '−₹' : '+₹'}
                       {tx.amount.toLocaleString('en-IN')}
                     </span>
                   </div>

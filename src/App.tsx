@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { pageVariants } from './utils/motionTokens';
-import { useFinance } from './hooks/useFinance';
+import { useCloudFinance } from './hooks/useCloudFinance';
+import { useAuth } from './auth/AuthProvider';
 import { Navigation } from './components/Navigation';
 import type { NavTab } from './components/Navigation';
 import { TodayHero } from './components/TodayHero';
@@ -17,11 +18,18 @@ import { OnboardingModal } from './components/OnboardingModal';
 import { useReducedMotion } from 'motion/react';
 import { Plus, CheckCircle2, ShieldAlert } from 'lucide-react';
 import type { Transaction } from './types/finance';
-
-const ONBOARDING_COMPLETED_KEY = 'sprout_onboarding_completed_v1';
+import { addDaysToDateKey, getTransactionDateKey } from './utils/dateUtils';
+import { getTodayDateString } from './utils/formatters';
+import { hasSeenWelcomeIntro, WELCOME_INTRO_PREFERENCE } from './utils/welcomeIntro';
 
 export const App: React.FC = () => {
   const {
+    isLoading: isCloudLoading,
+    isReady: isCloudReady,
+    userId,
+    preferences,
+    error: cloudError,
+    refresh: refreshCloudData,
     transactions,
     todayTransactions,
     availableBalance,
@@ -29,73 +37,103 @@ export const App: React.FC = () => {
     todayIncome,
     monthSpending,
     initialBalance,
+    balanceAdjustments,
+    accountBalances,
+    accountOpeningBalances,
+    accountTrackingStartedAt,
     saveStatus,
     lastBackupDate,
+    lastAccount,
+    onboardingCompleted,
     recordBackupTimestamp,
     addTransaction,
     updateTransaction,
     deleteTransaction,
     resetToSampleData,
     clearAllData,
-    updateInitialBalance,
+    establishAccountOpeningBalances,
+    saveSimpleModeBalance,
+    setOnboardingCompleted,
+    completeOnboarding,
     restoreFullDataset,
     importAdditionalTransactions,
-  } = useFinance();
+    savePreference,
+  } = useCloudFinance();
+  const { session, signOut, isSigningOut, error: authError } = useAuth();
 
   const [currentTab, setCurrentTab] = useState<NavTab>('today');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isBackupCenterOpen, setIsBackupCenterOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
-  const [showOpening, setShowOpening] = useState(true);
-  const [openingReady, setOpeningReady] = useState(false);
+  const [welcomeIntro, setWelcomeIntro] = useState<{ userId: string; visible: boolean } | null>(null);
+  const [welcomeReplayKey, setWelcomeReplayKey] = useState(0);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [dismissedReminder, setDismissedReminder] = useState(false);
+  const [dataAction, setDataAction] = useState<'sample' | 'clear' | null>(null);
+  const [dataActionError, setDataActionError] = useState<string | null>(null);
+  const dataActionLock = useRef(false);
+  const settingsScrollPending = useRef(false);
   const prefersReducedMotion = useReducedMotion();
+  const processedIntroUser = useRef<string | null>(null);
+  const introFinishLock = useRef(false);
+  const welcomeVideoRef = useRef<HTMLVideoElement | null>(null);
+  const showWelcomeIntro = Boolean(userId && welcomeIntro?.userId === userId && welcomeIntro.visible);
 
-  // Short text-only brand intro, followed by the dashboard. It runs on app load, not tab changes.
+  // The preference is loaded with this user's cloud snapshot, so accounts never share intro state.
+  useLayoutEffect(() => {
+    if (!isCloudReady || !userId || processedIntroUser.current === userId) return;
+    processedIntroUser.current = userId;
+    introFinishLock.current = false;
+    setWelcomeIntro({ userId, visible: !hasSeenWelcomeIntro(preferences) });
+  }, [isCloudReady, userId, preferences]);
+
+  const finishWelcomeIntro = () => {
+    if (!userId || introFinishLock.current) return;
+    introFinishLock.current = true;
+    welcomeVideoRef.current?.pause();
+    setWelcomeIntro({ userId, visible: false });
+    void savePreference(WELCOME_INTRO_PREFERENCE, true)
+      .catch(() => showToast('You can continue to Sprout. The welcome intro may appear again next time if this preference could not be saved.'))
+      .finally(() => { introFinishLock.current = false; });
+  };
+
+  const replayWelcomeIntro = () => {
+    if (!userId) return;
+    introFinishLock.current = false;
+    setWelcomeReplayKey((key) => key + 1);
+    setWelcomeIntro({ userId, visible: true });
+  };
+
   useEffect(() => {
-    let readyTimer: ReturnType<typeof setTimeout> | undefined;
-    let closeTimer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const hasCompletedOnboarding = localStorage.getItem(ONBOARDING_COMPLETED_KEY);
-      if (!hasCompletedOnboarding && transactions.length === 0) setIsOnboardingOpen(true);
-    } catch {
-      // Storage restrictions should not block startup.
-    }
+    if (!showWelcomeIntro) return;
+    const video = welcomeVideoRef.current;
+    if (!video) return;
+    void video.play().catch(finishWelcomeIntro);
+  }, [showWelcomeIntro, welcomeReplayKey]);
 
-    if (prefersReducedMotion) {
-      setOpeningReady(true);
-      setShowOpening(false);
-    } else {
-      readyTimer = setTimeout(() => setOpeningReady(true), 850);
-      closeTimer = setTimeout(() => setShowOpening(false), 1200);
-    }
-    return () => {
-      if (readyTimer) clearTimeout(readyTimer);
-      if (closeTimer) clearTimeout(closeTimer);
-    };
-  }, [prefersReducedMotion]);
+  useEffect(() => {
+    if (currentTab !== 'today' || !settingsScrollPending.current) return;
+    settingsScrollPending.current = false;
+    requestAnimationFrame(() => document.getElementById('money-available-panel')?.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'center',
+    }));
+  }, [currentTab, prefersReducedMotion]);
 
-  const handleCompleteOnboarding = (customStartingBalance?: number) => {
-    try {
-      localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
-    } catch {
-      // ignore
-    }
-    if (typeof customStartingBalance === 'number' && !isNaN(customStartingBalance)) {
-      updateInitialBalance(customStartingBalance);
-    }
+  useEffect(() => {
+    if (!isCloudReady) return;
+    setIsOnboardingOpen(!onboardingCompleted && transactions.length === 0);
+  }, [isCloudReady, onboardingCompleted, transactions.length]);
+
+  const handleCompleteOnboarding = async (customStartingBalance?: number) => {
+    await completeOnboarding(customStartingBalance);
     setIsOnboardingOpen(false);
     showToast('Welcome to Sprout 🌱 Grow better money habits, one day at a time.');
   };
 
-  const handleSkipOnboarding = () => {
-    try {
-      localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
-    } catch {
-      // ignore
-    }
+  const handleSkipOnboarding = async () => {
+    await setOnboardingCompleted(true);
     setIsOnboardingOpen(false);
   };
 
@@ -116,40 +154,104 @@ export const App: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleSaveTransaction = (
+  const handleOpenFinancialSettings = () => {
+    if (currentTab === 'today') {
+      document.getElementById('money-available-panel')?.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'center',
+      });
+      return;
+    }
+    settingsScrollPending.current = true;
+    setCurrentTab('today');
+  };
+
+  const handleSaveTransaction = async (
     txData: Omit<Transaction, 'id' | 'createdAt'>,
-    existingId?: string
+    existingId?: string,
+    requestId?: string
   ) => {
     if (existingId) {
-      updateTransaction(existingId, txData);
+      await updateTransaction(existingId, txData);
       showToast(`Updated "${txData.description || txData.category}" ✨`);
     } else {
-      addTransaction(txData);
+      await addTransaction(txData, requestId);
       showToast(
         txData.type === 'expense'
           ? `Logged ₹${txData.amount.toLocaleString('en-IN')} for ${txData.category} 🌱`
           : `Added ₹${txData.amount.toLocaleString('en-IN')} to balance 🌿`
       );
     }
+    if (txData.account && txData.account !== 'unassigned') {
+      try { await savePreference('last_account', txData.account); } catch { /* Cloud error remains visible in the sync banner. */ }
+    }
   };
 
-  const handleDeleteWithFeedback = (id: string) => {
-    deleteTransaction(id);
-    showToast('Entry removed');
+  const handleDeleteWithFeedback = async (id: string) => {
+    try {
+      await deleteTransaction(id);
+      showToast('Entry removed');
+    } catch (error) {
+      showToast(error instanceof Error ? `Could not delete entry: ${error.message}` : 'Could not delete entry. Please try again.');
+      throw error;
+    }
+  };
+
+  const handleSaveAccountOpeningBalances = async (balances: import('./types/finance').AccountOpeningBalances) => {
+    await establishAccountOpeningBalances(balances);
+    showToast('Account balances set. Older entries remain unchanged.');
+  };
+
+  const handleSaveSimpleModeBalance = async (baseBalance: number) => {
+    await saveSimpleModeBalance(baseBalance);
+    showToast('Simple total balance updated.');
+  };
+
+  const handleResetToSampleData = async () => {
+    if (dataActionLock.current || !window.confirm('Replace all transactions and the starting balance in this signed-in account with Sprout sample data? Existing financial data will be replaced.')) return;
+    dataActionLock.current = true;
+    setDataAction('sample');
+    setDataActionError(null);
+    try {
+      await resetToSampleData();
+      showToast('Sample journal entries restored 🌱');
+    } catch (error) {
+      setDataActionError(`Sample data was not confirmed as restored. Reload your account before continuing. ${error instanceof Error ? error.message : ''}`);
+      await refreshCloudData();
+    } finally {
+      dataActionLock.current = false;
+      setDataAction(null);
+    }
+  };
+
+  const handleClearAllData = async () => {
+    if (dataActionLock.current || !window.confirm('Clear this signed-in account’s transactions, account openings, balance adjustments, and initial balance?')) return;
+    dataActionLock.current = true;
+    setDataAction('clear');
+    setDataActionError(null);
+    try {
+      await clearAllData();
+      showToast('Fresh clean slate ready ✨');
+    } catch (error) {
+      const failure = error instanceof Error ? error.message : 'A cloud operation failed.';
+      await refreshCloudData();
+      setDataActionError(`Clearing may have completed only partially. The app attempted to reload cloud state; verify it before retrying. ${failure}`);
+    } finally {
+      dataActionLock.current = false;
+      setDataAction(null);
+    }
   };
 
   // Calculate 7-day average daily spending for comparison
   const recentDailyAverage = useMemo(() => {
-    const now = new Date();
+    const todayKey = getTodayDateString();
     const past7Days: string[] = [];
     for (let i = 1; i <= 7; i++) {
-      const d = new Date();
-      d.setDate(now.getDate() - i);
-      past7Days.push(d.toISOString().split('T')[0]);
+      past7Days.push(addDaysToDateKey(todayKey, -i));
     }
 
     const pastWeekExpenses = transactions
-      .filter((t) => t.type === 'expense' && past7Days.includes(t.date))
+      .filter((t) => t.type === 'expense' && past7Days.includes(getTransactionDateKey(t.date) ?? ''))
       .reduce((sum, t) => sum + t.amount, 0);
 
     return pastWeekExpenses > 0 ? Math.round(pastWeekExpenses / 7) : 0;
@@ -160,25 +262,40 @@ export const App: React.FC = () => {
     !lastBackupDate &&
     transactions.length >= 8;
 
+  if (isCloudLoading) {
+    return <main className="nature-grain flex min-h-screen items-center justify-center bg-sprout-bg p-5"><div role="status" className="rounded-3xl border border-[#E3DEC9] bg-sprout-surface px-8 py-7 text-center shadow-sm"><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-sprout-soft-green border-t-sprout-primary" /><p className="text-sm font-semibold text-sprout-muted">Loading your private Sprout data…</p></div></main>;
+  }
+
+  if (!isCloudReady) {
+    return <main className="nature-grain flex min-h-screen items-center justify-center bg-sprout-bg p-5"><section className="max-w-lg space-y-4 rounded-3xl border border-[#E3DEC9] bg-sprout-surface p-7 shadow-sm"><h1 className="font-serif text-2xl font-semibold text-sprout-text">Your cloud journal didn’t load</h1><p role="alert" className="text-sm leading-relaxed text-sprout-muted">{cloudError || authError || 'We could not verify your private account data.'}</p><div className="flex flex-wrap gap-3"><button type="button" onClick={() => void refreshCloudData()} className="rounded-xl bg-sprout-primary px-4 py-2.5 text-sm font-bold text-white hover:bg-sprout-primary-hover">Try again</button><button type="button" onClick={() => void signOut()} disabled={isSigningOut} className="rounded-xl border border-[#DED8C7] bg-white px-4 py-2.5 text-sm font-bold text-sprout-text disabled:opacity-60">{isSigningOut ? 'Signing out…' : 'Sign out'}</button></div></section></main>;
+  }
+
   return (
     <div
-      className={`min-h-screen bg-sprout-bg text-sprout-text selection:bg-sprout-soft-green selection:text-sprout-primary font-sans pb-20 transition-opacity duration-300 ${openingReady ? 'opacity-100' : 'opacity-0'}`}
+      className="min-h-screen bg-sprout-bg text-sprout-text selection:bg-sprout-soft-green selection:text-sprout-primary font-sans pb-20"
     >
       {/* Permanent Integrated Navigation */}
       <Navigation
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
         saveStatus={saveStatus}
+        onOpenSettings={handleOpenFinancialSettings}
+        onReplayIntro={replayWelcomeIntro}
+        accountName={String(session?.user.user_metadata?.full_name ?? session?.user.user_metadata?.name ?? '')}
+        accountEmail={session?.user.email ?? ''}
+        accountAvatarUrl={typeof session?.user.user_metadata?.avatar_url === 'string' ? session.user.user_metadata.avatar_url : typeof session?.user.user_metadata?.picture === 'string' ? session.user.user_metadata.picture : null}
+        onSignOut={() => { void signOut(); }}
+        isSigningOut={isSigningOut}
         onOpenBackupCenter={() => setIsBackupCenterOpen(true)}
-        onResetData={() => {
-          resetToSampleData();
-          showToast('Sample journal entries restored 🌱');
-        }}
-        onClearData={() => {
-          clearAllData();
-          showToast('Fresh clean slate ready ✨');
-        }}
+        onResetData={() => { void handleResetToSampleData(); }}
+        onClearData={() => { void handleClearAllData(); }}
+        isDataActionInProgress={dataAction !== null}
       />
+
+      {dataAction && <div role="status" className="mx-auto mt-3 max-w-5xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{dataAction === 'clear' ? 'Clearing this account’s financial data…' : 'Replacing this account’s data with sample entries…'}</div>}
+      {dataActionError && <div role="alert" className="mx-auto mt-3 max-w-5xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{dataActionError}<button type="button" onClick={() => { setDataActionError(null); void refreshCloudData(); }} className="ml-3 rounded-lg border border-rose-300 bg-white px-2 py-1 text-xs font-bold">Reload account data</button></div>}
+
+      {(cloudError || authError) && <div role="alert" className="mx-auto mt-3 flex max-w-5xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>Account or cloud issue: {cloudError || authError}. Changes are not marked saved until the cloud confirms them.</span><button type="button" onClick={() => void refreshCloudData()} className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-800">Reload from cloud</button></div>}
 
       {/* Gentle Non-intrusive Backup Reminder Banner */}
       {showBackupReminder && (
@@ -253,10 +370,12 @@ export const App: React.FC = () => {
                     monthSpending={monthSpending}
                     todayIncome={todayIncome}
                     recentDailyAverage={recentDailyAverage}
-                    onUpdateInitialBalance={(diff) => {
-                      updateInitialBalance(initialBalance + diff);
-                      showToast('Available balance updated');
-                    }}
+                    accountBalances={accountBalances}
+                    initialBalance={initialBalance}
+                    transactions={transactions}
+                    accountTrackingConfigured={accountTrackingStartedAt !== null}
+                    onSaveAccountOpeningBalances={handleSaveAccountOpeningBalances}
+                    onSaveSimpleModeBalance={handleSaveSimpleModeBalance}
                   />
 
                   <button
@@ -309,10 +428,12 @@ export const App: React.FC = () => {
                   monthSpending={monthSpending}
                   todayIncome={todayIncome}
                   recentDailyAverage={recentDailyAverage}
-                  onUpdateInitialBalance={(diff) => {
-                    updateInitialBalance(initialBalance + diff);
-                    showToast('Available balance updated');
-                  }}
+                  accountBalances={accountBalances}
+                  initialBalance={initialBalance}
+                  transactions={transactions}
+                  accountTrackingConfigured={accountTrackingStartedAt !== null}
+                  onSaveAccountOpeningBalances={handleSaveAccountOpeningBalances}
+                  onSaveSimpleModeBalance={handleSaveSimpleModeBalance}
                 />
 
                 <WeeklyConsistency transactions={transactions} />
@@ -347,6 +468,7 @@ export const App: React.FC = () => {
         }}
         initialTransaction={editingTransaction}
         onSave={handleSaveTransaction}
+        preferredAccount={lastAccount}
       />
 
       {/* Data Safety & Backup Center Modal */}
@@ -356,18 +478,29 @@ export const App: React.FC = () => {
         transactions={transactions}
         initialBalance={initialBalance}
         availableBalance={availableBalance}
+        accountOpeningBalances={accountOpeningBalances}
+        accountBalances={accountBalances}
+        balanceAdjustments={balanceAdjustments}
+        accountTrackingStartedAt={accountTrackingStartedAt}
         lastBackupDate={lastBackupDate}
-        onRecordBackup={(dateStr) => {
-          recordBackupTimestamp(dateStr);
+        accountIdentity={`${session?.user.email ?? 'Signed-in account'} (user ID ${session?.user.id ?? 'unavailable'})`}
+        sourceAccount={{
+          userId: session?.user.id ?? 'unavailable',
+          ...(session?.user.email ? { email: session.user.email } : {}),
+          ...(typeof session?.user.user_metadata?.full_name === 'string' ? { displayName: session.user.user_metadata.full_name } : {}),
+        }}
+        onRecordBackup={async (dateStr) => {
+          await recordBackupTimestamp(dateStr);
           showToast(`Backup created · ${dateStr} 🛡️`);
         }}
-        onRestoreFull={(restoredTxs, baseBal) => {
-          restoreFullDataset(restoredTxs, baseBal);
+        onRestoreFull={async (restoredTxs, baseBal, openings, trackingStartedAt) => {
+          await restoreFullDataset(restoredTxs, baseBal, openings, trackingStartedAt);
           showToast(`Full dataset restored (${restoredTxs.length} entries) 🌱`);
         }}
-        onImportAdditional={(newTxs) => {
-          importAdditionalTransactions(newTxs);
-          showToast(`Imported ${newTxs.length} records into journal ✨`);
+        onImportAdditional={async (newTxs) => {
+          const count = await importAdditionalTransactions(newTxs);
+          showToast(`Imported ${count} records into journal ✨`);
+          return count;
         }}
       />
 
@@ -380,38 +513,38 @@ export const App: React.FC = () => {
       />
 
       <AnimatePresence>
-        {showOpening && (
+        {showWelcomeIntro && (
           <motion.div
+            key={`${userId}-${welcomeReplayKey}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.22 }}
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-sprout-bg px-5"
-            aria-label="Sprout. Grow better money habits."
+            transition={{ duration: prefersReducedMotion ? 0.08 : 0.48, ease: 'easeInOut' }}
+            className="fixed inset-0 z-[60] flex min-h-screen items-center justify-center overflow-y-auto bg-[#F5F2E9] px-4 py-8 sm:px-8"
           >
-            <div className="text-center">
-              <div className="flex justify-center font-serif text-3xl sm:text-4xl font-semibold tracking-[0.34em] text-[#163E2B]" aria-label="SPROUT">
-                {'SPROUT'.split('').map((letter, index) => (
-                  <motion.span
-                    key={`${letter}-${index}`}
-                    aria-hidden="true"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.16, delay: index * 0.075 }}
-                  >
-                    {letter}
-                  </motion.span>
-                ))}
+            <section className="w-full max-w-5xl text-center" aria-label="Sprout welcome intro">
+              <p className="mb-4 font-serif text-xl font-semibold tracking-wide text-[#163E2B] sm:text-2xl">Welcome to Sprout</p>
+              <div className="mx-auto aspect-video w-full overflow-hidden rounded-2xl border border-[#E3DEC9] bg-[#EFEADB] shadow-[0_24px_80px_rgba(38,56,44,0.16)] sm:rounded-3xl">
+                <video
+                  ref={welcomeVideoRef}
+                  src="/sprout-welcome-intro.mp4"
+                  autoPlay
+                  muted
+                  playsInline
+                  preload="auto"
+                  aria-label="Sprout logo animation"
+                  onEnded={finishWelcomeIntro}
+                  onError={finishWelcomeIntro}
+                  className="h-full w-full object-contain"
+                />
               </div>
-              <motion.p
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.28, delay: 0.62 }}
-                className="mt-4 font-sans text-sm sm:text-base tracking-wide text-[#456B43]"
-              >
-                Grow better money habits.
-              </motion.p>
-            </div>
+              <div className="mt-5 flex flex-col items-center gap-2 sm:mt-6">
+                <p className="text-sm text-[#456B43] sm:text-base">Grow better money habits, one day at a time.</p>
+                <button type="button" onClick={finishWelcomeIntro} className="mt-2 min-h-11 rounded-full border border-[#BFCDB7] bg-white/80 px-6 text-sm font-semibold text-[#254E35] shadow-sm transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#254E35]">
+                  Skip intro
+                </button>
+              </div>
+            </section>
           </motion.div>
         )}
       </AnimatePresence>

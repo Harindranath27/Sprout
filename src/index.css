@@ -29,6 +29,36 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  min-width: 320px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-sprout-primary);
+  outline-offset: 2px;
+}
+
+.sprout-modal-panel {
+  max-height: 92vh;
+  max-height: min(92dvh, 54rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 
 /* Organic background subtle grain */

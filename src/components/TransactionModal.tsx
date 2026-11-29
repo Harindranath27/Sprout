@@ -1,93 +1,93 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import type {
   TransactionType,
   Category,
   PaymentMethod,
   Transaction,
+  AccountId,
 } from '../types/finance';
-import { CATEGORIES, PAYMENT_METHODS } from '../constants/finance';
+import { ALL_CATEGORY_META, CATEGORIES, INCOME_CATEGORIES, TRACKED_ACCOUNTS } from '../constants/finance';
 import { getTodayDateString } from '../utils/formatters';
+import { getDateTimeInputDate, getTransactionTimeInput, withDateAndTime } from '../utils/dateUtils';
+import { validateMoneyInput } from '../utils/moneyValidation';
 import { X, ArrowDownRight, ArrowUpRight, Sparkles } from 'lucide-react';
 import { modalVariants } from '../utils/motionTokens';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface TransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTransaction?: Transaction | null;
-  onSave: (tx: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => void;
+  onSave: (tx: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string, requestId?: string) => Promise<void>;
+  preferredAccount?: Exclude<AccountId, 'unassigned'> | null;
 }
 
 const QUICK_AMOUNTS = [50, 100, 200, 500];
-const LAST_PAYMENT_METHOD_KEY = 'sprout_last_pm_v1';
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   onClose,
   initialTransaction,
   onSave,
+  preferredAccount,
 }) => {
+  useModalScrollLock(isOpen);
   const [type, setType] = useState<TransactionType>('expense');
   const [amount, setAmount] = useState<string>('');
-  const [category, setCategory] = useState<Category>('Food & Drinks');
+  const [category, setCategory] = useState<Category>('Food & Dining');
   const [description, setDescription] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() => {
-    try {
-      const saved = localStorage.getItem(LAST_PAYMENT_METHOD_KEY);
-      if (saved && (saved === 'UPI' || saved === 'Cash' || saved === 'Card' || saved === 'Bank Transfer')) {
-        return saved as PaymentMethod;
-      }
-      return 'UPI';
-    } catch {
-      return 'UPI';
-    }
-  });
+  const [account, setAccount] = useState<AccountId>(preferredAccount ?? 'upi');
+  const [transferToAccount, setTransferToAccount] = useState<Exclude<AccountId, 'unassigned'>>('cash');
   const [date, setDate] = useState<string>(getTodayDateString());
   const [time, setTime] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [isSavedFeedback, setIsSavedFeedback] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const pendingTransactionId = useRef<string | null>(null);
+  const originalDateTime = useRef<{ raw: string; date: string; time: string } | null>(null);
 
   useEffect(() => {
+    if (!isOpen) pendingTransactionId.current = null;
     if (initialTransaction) {
       setType(initialTransaction.type);
       setAmount(initialTransaction.amount.toString());
       setCategory(initialTransaction.category);
       setDescription(initialTransaction.description);
-      setPaymentMethod(initialTransaction.paymentMethod);
-      setDate(initialTransaction.date);
-      if (initialTransaction.createdAt) {
-        const d = new Date(initialTransaction.createdAt);
-        setTime(
-          `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-        );
+      setAccount(initialTransaction.account ?? 'unassigned');
+      if (initialTransaction.type === 'transfer') {
+        setTransferToAccount(initialTransaction.transferToAccount ?? 'cash');
       }
+      const editDate = getDateTimeInputDate(initialTransaction.date);
+      const editTime = getTransactionTimeInput(initialTransaction.date, initialTransaction.createdAt);
+      setDate(editDate);
+      setTime(editTime);
+      originalDateTime.current = { raw: initialTransaction.date, date: editDate, time: editTime };
       setError('');
     } else {
       setType('expense');
       setAmount('');
-      setCategory('Food & Drinks');
+      setCategory('Food & Dining');
       setDescription('');
-      try {
-        const saved = localStorage.getItem(LAST_PAYMENT_METHOD_KEY);
-        if (saved && (saved === 'UPI' || saved === 'Cash' || saved === 'Card' || saved === 'Bank Transfer')) {
-          setPaymentMethod(saved as PaymentMethod);
-        }
-      } catch {
-        // default remains
-      }
+      setAccount(preferredAccount ?? 'upi');
       setDate(getTodayDateString());
       const now = new Date();
       setTime(
         `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
       );
+      originalDateTime.current = null;
       setNotes('');
       setError('');
     }
     setIsSavedFeedback(false);
-  }, [initialTransaction, isOpen]);
+  }, [initialTransaction, isOpen, preferredAccount]);
 
   const isEditing = Boolean(initialTransaction);
+  const activeCategories = type === 'income' ? INCOME_CATEGORIES : CATEGORIES;
+  const categoryOptions = initialTransaction?.type === type && !activeCategories.some((item) => item.label === initialTransaction.category)
+    ? [...activeCategories, ...ALL_CATEGORY_META.filter((item) => item.label === initialTransaction.category)]
+    : activeCategories;
 
   const handleQuickAddAmount = (addVal: number) => {
     const cur = parseFloat(amount) || 0;
@@ -95,47 +95,71 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     if (error) setError('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedAmount = parseFloat(amount);
+    const parsed = validateMoneyInput(amount);
+    if (parsed.value === null) {
+      setError(parsed.error ?? 'Please enter a valid amount');
+      return;
+    }
+    const parsedAmount = parsed.value;
 
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setError('Please enter a valid amount');
+    if (type === 'transfer' && (account === 'unassigned' || account === transferToAccount)) {
+      setError('Choose two different accounts for a transfer');
+      return;
+    }
+    if (type !== 'transfer' && account === 'unassigned' && !initialTransaction) {
+      setError('Choose an account for this transaction');
       return;
     }
 
-    try {
-      localStorage.setItem(LAST_PAYMENT_METHOD_KEY, paymentMethod);
-    } catch {
-      // ignore
-    }
-
-    const finalDesc = notes.trim()
+    const paymentMethod: PaymentMethod = account === 'cash' ? 'Cash' : account === 'upi' ? 'UPI / GPay' : account === 'bank' ? 'Bank Account' : initialTransaction?.paymentMethod ?? 'UPI';
+    const fromLabel = TRACKED_ACCOUNTS.find((item) => item.id === account)?.label ?? 'account';
+    const toLabel = TRACKED_ACCOUNTS.find((item) => item.id === transferToAccount)?.label ?? 'account';
+    const finalDesc = type === 'transfer'
+      ? description.trim() || `Transfer · ${fromLabel} to ${toLabel}`
+      : notes.trim()
       ? `${description.trim() || category} · ${notes.trim()}`
       : description.trim() || category;
 
-    setIsSavedFeedback(true);
-
-    setTimeout(() => {
-      onSave(
+    setError('');
+    setIsSaving(true);
+    if (!initialTransaction && !pendingTransactionId.current) {
+      pendingTransactionId.current = 'tx-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
+    }
+    try {
+      await onSave(
         {
-          amount: Math.round(parsedAmount * 100) / 100,
+          amount: parsedAmount,
           type,
-          category,
+          category: type === 'transfer' ? 'Other' : category,
           description: finalDesc,
           paymentMethod,
-          date: date || getTodayDateString(),
+          account,
+          ...(type === 'transfer' ? { transferToAccount } : {}),
+          date: initialTransaction
+            && originalDateTime.current?.date === date
+            && originalDateTime.current?.time === time
+            ? originalDateTime.current.raw
+            : withDateAndTime(date || getTodayDateString(), time),
         },
-        initialTransaction ? initialTransaction.id : undefined
+        initialTransaction ? initialTransaction.id : undefined,
+        pendingTransactionId.current ?? undefined
       );
+      setIsSavedFeedback(true);
+      await new Promise((resolve) => setTimeout(resolve, 280));
       onClose();
-    }, 280);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save this transaction. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-none">
           {/* Backdrop */}
           <motion.div
             variants={modalVariants.backdrop}
@@ -143,7 +167,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             animate="animate"
             exit="exit"
             className="fixed inset-0 bg-[#26382C]/40 backdrop-blur-xs"
-            onClick={onClose}
+            onClick={() => { if (!isSaving) onClose(); }}
           />
 
           {/* Modal / Bottom Sheet */}
@@ -152,7 +176,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             initial="initial"
             animate="animate"
             exit="exit"
-            className="relative w-full max-w-lg bg-sprout-surface rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E3DEC9] p-6 sm:p-7 z-10 max-h-[92vh] overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="transaction-modal-title"
+            className="sprout-modal-panel relative w-full max-w-lg bg-sprout-surface rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E3DEC9] p-5 sm:p-7 z-10"
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3.5 border-b border-[#EAE5D8]">
@@ -161,7 +188,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   🌱
                 </div>
                 <div>
-                  <h3 className="font-serif text-xl font-bold text-sprout-text">
+                  <h3 id="transaction-modal-title" className="font-serif text-xl font-bold text-sprout-text">
                     {isEditing ? 'Edit Entry' : 'Log an Entry'}
                   </h3>
                   <p className="text-xs text-sprout-muted">
@@ -171,7 +198,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
               <motion.button
                 whileTap={{ scale: 0.9 }}
-                onClick={onClose}
+                onClick={() => { if (!isSaving) onClose(); }}
                 className="p-2 rounded-xl text-sprout-muted hover:text-sprout-text hover:bg-sprout-soft-green/30 transition-colors cursor-pointer"
                 aria-label="Close dialog"
               >
@@ -181,10 +208,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
               {/* Expense or Income Toggle */}
-              <div className="grid grid-cols-2 gap-2 p-1.5 bg-[#F4F1E8] rounded-2xl border border-[#E3DEC9]">
+              <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-[#F4F1E8] rounded-2xl border border-[#E3DEC9]">
                 <button
                   type="button"
-                  onClick={() => setType('expense')}
+                  onClick={() => { setType('expense'); setCategory('Food & Dining'); }}
                   className={`py-2 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     type === 'expense'
                       ? 'bg-sprout-surface text-sprout-text shadow-xs scale-[1.02]'
@@ -196,7 +223,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setType('income')}
+                  onClick={() => { setType('income'); setCategory('Salary'); }}
                   className={`py-2 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     type === 'income'
                       ? 'bg-sprout-surface text-sprout-primary shadow-xs scale-[1.02]'
@@ -205,6 +232,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 >
                   <ArrowUpRight className="w-4 h-4 text-sprout-primary" />
                   <span>Income</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setType('transfer'); if (account === 'unassigned') setAccount('upi'); }}
+                  className={`py-2 px-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    type === 'transfer' ? 'bg-sprout-surface text-sprout-primary shadow-xs' : 'text-sprout-muted hover:text-sprout-text'
+                  }`}
+                >
+                  <span>⇄</span><span>Transfer</span>
                 </button>
               </div>
 
@@ -253,12 +289,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
 
               {/* Expressive Category selection with soft individual colors */}
-              <div>
+              {type !== 'transfer' && <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-sprout-muted mb-2">
-                  Category
+                  {type === 'expense' ? 'Where did you spend this money?' : 'Where did this money come from?'}
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1">
-                  {CATEGORIES.map((cat) => {
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pr-1">
+                  {categoryOptions.map((cat) => {
                     const isSelected = category === cat.label;
                     return (
                       <motion.button
@@ -283,17 +319,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     );
                   })}
                 </div>
-              </div>
+              </div>}
 
               {/* Description & Optional Tag */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-sprout-muted mb-1.5">
-                    Note / Description
+                    {type === 'income' ? 'Source / Description' : type === 'transfer' ? 'Transfer note (optional)' : 'Note / Description'}
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Morning Coffee, Fuel"
+                    placeholder={type === 'income' ? 'e.g. Monthly salary' : type === 'transfer' ? 'e.g. Move savings to cash' : 'e.g. Morning Coffee, Fuel'}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl border border-[#DED8C7] bg-white text-xs sm:text-sm text-sprout-text placeholder:text-gray-400 focus:outline-none focus:border-sprout-primary focus:ring-1 focus:ring-sprout-primary"
@@ -313,35 +349,36 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </div>
               </div>
 
-              {/* Payment Method, Date & Time */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* Account source/destination, Date & Time */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-sprout-muted mb-1.5">
-                    Payment Method
+                    {type === 'income' ? 'Received into' : type === 'transfer' ? 'From account' : 'Paid from'}
                   </label>
                   <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value as AccountId)}
                     className="w-full px-3 py-2 rounded-xl border border-[#DED8C7] bg-white text-xs sm:text-sm text-sprout-text font-medium focus:outline-none focus:border-sprout-primary cursor-pointer"
                   >
-                    {PAYMENT_METHODS.map((pm) => (
-                      <option key={pm} value={pm}>
-                        {pm}
+                    {account === 'unassigned' && type !== 'transfer' && <option value="unassigned">Unassigned (historical)</option>}
+                    {TRACKED_ACCOUNTS.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
                       </option>
                     ))}
                   </select>
                 </div>
 
+                {type === 'transfer' && <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-sprout-muted mb-1.5">To account</label>
+                  <select value={transferToAccount} onChange={(e) => setTransferToAccount(e.target.value as typeof transferToAccount)} className="w-full px-3 py-2 rounded-xl border border-[#DED8C7] bg-white text-xs sm:text-sm text-sprout-text font-medium focus:outline-none focus:border-sprout-primary cursor-pointer">
+                    {TRACKED_ACCOUNTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select>
+                </div>}
+
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-sprout-muted mb-1.5">
-                    Date
-                  </label>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DED8C7] bg-white text-xs sm:text-sm text-sprout-text font-medium focus:outline-none focus:border-sprout-primary cursor-pointer"
-                  />
+                  <label className="block text-xs font-bold uppercase tracking-wider text-sprout-muted mb-1.5">Date</label>
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#DED8C7] bg-white text-xs sm:text-sm text-sprout-text font-medium focus:outline-none focus:border-sprout-primary cursor-pointer" />
                 </div>
 
                 <div>
@@ -363,14 +400,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.98 }}
                   type="submit"
-                  disabled={isSavedFeedback}
+                  disabled={isSavedFeedback || isSaving}
                   className={`w-full py-4 px-6 rounded-2xl text-white font-bold text-sm sm:text-base shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     isSavedFeedback
                       ? 'bg-emerald-600'
                       : 'bg-sprout-primary hover:bg-sprout-primary-hover shadow-sprout-primary/20'
                   }`}
                 >
-                  {isSavedFeedback ? (
+                  {isSaving ? (
+                    <span>Saving securely…</span>
+                  ) : isSavedFeedback ? (
                     <motion.span
                       initial={{ scale: 0.8, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
@@ -380,7 +419,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     </motion.span>
                   ) : (
                     <>
-                      <span>{isEditing ? 'Save Changes' : `Record ${type === 'expense' ? 'Expense' : 'Income'}`}</span>
+                      <span>{isEditing ? 'Save Changes' : `Record ${type === 'expense' ? 'Expense' : type === 'income' ? 'Income' : 'Transfer'}`}</span>
                       <Sparkles className="w-4 h-4 text-sprout-yellow" />
                     </>
                   )}

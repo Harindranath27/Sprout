@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import type { Transaction } from '../types/finance';
+import { formatLocalDateKey, transactionsForDate } from '../utils/dateUtils';
 
 interface SpendingTrendChartProps {
   transactions: Transaction[];
@@ -21,11 +22,11 @@ export const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({ transact
     for (let i = 13; i >= 0; i--) {
       const d = new Date();
       d.setDate(now.getDate() - i);
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = formatLocalDateKey(d);
       const label = d.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' });
 
-      const daySpent = transactions
-        .filter((t) => t.date === dateStr && t.type === 'expense')
+      const daySpent = transactionsForDate(transactions, dateStr)
+        .filter((t) => t.type === 'expense')
         .reduce((sum, t) => sum + t.amount, 0);
 
       list.push({

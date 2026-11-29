@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { BotanicalGardenSVG } from './BotanicalGardenSVG';
 import type { Transaction } from '../types/finance';
 import { Sprout, Heart, Sparkles, ChevronRight, Check } from 'lucide-react';
@@ -9,6 +10,7 @@ interface MoneyGardenProps {
 
 export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
   const [showJourneyModal, setShowJourneyModal] = useState(false);
+  useModalScrollLock(showJourneyModal);
   const [isHovered, setIsHovered] = useState(false);
   const [showMilestoneConfetti, setShowMilestoneConfetti] = useState(false);
 
@@ -157,19 +159,19 @@ export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
 
       {/* Interactive Garden Journey Modal */}
       {showJourneyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overscroll-none">
           <div
             className="fixed inset-0 bg-[#26382C]/40 backdrop-blur-xs"
             onClick={() => setShowJourneyModal(false)}
           />
-          <div className="relative w-full max-w-lg bg-sprout-surface rounded-3xl p-6 sm:p-8 border border-[#E3DEC9] shadow-2xl z-10 animate-slide-up space-y-5">
+          <div role="dialog" aria-modal="true" aria-labelledby="garden-modal-title" className="sprout-modal-panel relative w-full max-w-lg rounded-3xl border border-[#E3DEC9] bg-sprout-surface p-5 sm:p-8 shadow-2xl z-10 animate-slide-up space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-[#EAE5D8]">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-sprout-soft-green flex items-center justify-center text-sprout-primary">
                   <Sprout className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-serif text-xl font-bold text-sprout-text">
+                  <h3 id="garden-modal-title" className="font-serif text-xl font-bold text-sprout-text">
                     Money Garden Progression
                   </h3>
                   <p className="text-xs text-sprout-muted">
@@ -179,6 +181,7 @@ export const MoneyGarden: React.FC<MoneyGardenProps> = ({ transactions }) => {
               </div>
               <button
                 onClick={() => setShowJourneyModal(false)}
+                aria-label="Close milestone journey"
                 className="p-2 rounded-xl text-sprout-muted hover:text-sprout-text"
               >
                 ✕

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import type { Transaction } from '../types/finance';
+import type { AccountOpeningBalances, Transaction } from '../types/finance';
 import {
   INITIAL_SAMPLE_BALANCE,
   INITIAL_SAMPLE_TRANSACTIONS,
@@ -11,11 +11,14 @@ import {
   idbSetMetadata,
   idbGetMetadata,
 } from '../utils/indexedDb';
+import { calculateAccountBalances, EMPTY_ACCOUNT_OPENINGS, normalizeAccountOpeningBalances, sumAccountBalances } from '../utils/accounting';
 
 const STORAGE_KEYS = {
   TRANSACTIONS: 'sprout_transactions_v1',
   INITIAL_BALANCE: 'sprout_initial_balance_v1',
   LAST_BACKUP: 'sprout_last_backup_date_v1',
+  ACCOUNT_OPENINGS: 'sprout_account_openings_v1',
+  ACCOUNT_TRACKING_STARTED_AT: 'sprout_account_tracking_started_at_v1',
 };
 
 export type StorageSaveStatus = 'saved' | 'saving' | 'error';
@@ -23,6 +26,20 @@ export type StorageSaveStatus = 'saved' | 'saving' | 'error';
 export function useFinance() {
   const [storageInitialized, setStorageInitialized] = useState(false);
   const [indexedDbReady, setIndexedDbReady] = useState(false);
+  const [accountOpeningBalances, setAccountOpeningBalances] = useState<AccountOpeningBalances>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.ACCOUNT_OPENINGS);
+      if (stored) return normalizeAccountOpeningBalances(JSON.parse(stored)) ?? { ...EMPTY_ACCOUNT_OPENINGS };
+    } catch { /* use empty values until the user establishes balances */ }
+    return { ...EMPTY_ACCOUNT_OPENINGS };
+  });
+  const [accountTrackingStartedAt, setAccountTrackingStartedAt] = useState<number | null>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.ACCOUNT_TRACKING_STARTED_AT);
+      const timestamp = stored ? Number(stored) : NaN;
+      return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
+    } catch { return null; }
+  });
   const [saveStatus, setSaveStatus] = useState<StorageSaveStatus>('saved');
   const [lastBackupDate, setLastBackupDate] = useState<string | null>(() => {
     try {
@@ -80,6 +97,18 @@ export function useFinance() {
           setInitialBalance(idbInitialBalance);
         }
 
+        const localAccountOpenings = localStorage.getItem(STORAGE_KEYS.ACCOUNT_OPENINGS);
+        const localTrackingStartedAt = localStorage.getItem(STORAGE_KEYS.ACCOUNT_TRACKING_STARTED_AT);
+        if (localAccountOpenings === null) {
+          const storedOpenings = await idbGetMetadata<AccountOpeningBalances>('accountOpeningBalances');
+          const normalized = normalizeAccountOpeningBalances(storedOpenings);
+          if (normalized && isMounted) setAccountOpeningBalances(normalized);
+        }
+        if (localTrackingStartedAt === null) {
+          const storedStart = await idbGetMetadata<number>('accountTrackingStartedAt');
+          if (typeof storedStart === 'number' && Number.isFinite(storedStart) && storedStart > 0 && isMounted) setAccountTrackingStartedAt(storedStart);
+        }
+
         if (idbBackupDate && isMounted && !lastBackupDate) {
           setLastBackupDate(idbBackupDate);
         }
@@ -125,6 +154,20 @@ export function useFinance() {
     }
   }, [initialBalance, storageInitialized, indexedDbReady]);
 
+  useEffect(() => {
+    if (!storageInitialized || !accountTrackingStartedAt) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.ACCOUNT_OPENINGS, JSON.stringify(accountOpeningBalances));
+      localStorage.setItem(STORAGE_KEYS.ACCOUNT_TRACKING_STARTED_AT, String(accountTrackingStartedAt));
+      if (indexedDbReady) {
+        void idbSetMetadata('accountOpeningBalances', accountOpeningBalances);
+        void idbSetMetadata('accountTrackingStartedAt', accountTrackingStartedAt);
+      }
+    } catch (err) {
+      console.error('Failed to save account balances', err);
+    }
+  }, [accountOpeningBalances, accountTrackingStartedAt, storageInitialized, indexedDbReady]);
+
   const recordBackupTimestamp = useCallback((dateStr: string) => {
     setLastBackupDate(dateStr);
     try {
@@ -136,13 +179,16 @@ export function useFinance() {
   }, []);
 
   // Derived metrics
-  const availableBalance = transactions.reduce((acc, curr) => {
-    if (curr.type === 'income') {
-      return acc + curr.amount;
-    } else {
-      return acc - curr.amount;
-    }
+  const accountBalances = useMemo(
+    () => calculateAccountBalances(transactions, accountOpeningBalances, accountTrackingStartedAt),
+    [transactions, accountOpeningBalances, accountTrackingStartedAt]
+  );
+  const legacyBalance = transactions.reduce((acc, curr) => {
+    if (curr.type === 'income') return acc + curr.amount;
+    if (curr.type === 'expense') return acc - curr.amount;
+    return acc;
   }, initialBalance);
+  const availableBalance = accountTrackingStartedAt ? sumAccountBalances(accountBalances) : legacyBalance;
 
   const todayStr = getTodayDateString();
 
@@ -199,19 +245,40 @@ export function useFinance() {
   const clearAllData = () => {
     setTransactions([]);
     setInitialBalance(0);
+    setAccountOpeningBalances({ ...EMPTY_ACCOUNT_OPENINGS });
+    setAccountTrackingStartedAt(null);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.ACCOUNT_OPENINGS);
+      localStorage.removeItem(STORAGE_KEYS.ACCOUNT_TRACKING_STARTED_AT);
+    } catch { /* storage remains best-effort */ }
+    void idbSetMetadata('accountOpeningBalances', null);
+    void idbSetMetadata('accountTrackingStartedAt', null);
   };
 
   const updateInitialBalance = (newBalance: number) => {
     setInitialBalance(newBalance);
   };
 
+  const establishAccountOpeningBalances = (balances: AccountOpeningBalances) => {
+    setAccountOpeningBalances(balances);
+    setAccountTrackingStartedAt(Date.now());
+  };
+
   const restoreFullDataset = (
     restoredTransactions: Transaction[],
-    restoredBalance?: number
+    restoredBalance?: number,
+    restoredAccountOpeningBalances?: AccountOpeningBalances,
+    restoredAccountTrackingStartedAt?: number | null
   ) => {
     setTransactions(restoredTransactions);
     if (typeof restoredBalance === 'number' && !isNaN(restoredBalance)) {
       setInitialBalance(restoredBalance);
+    }
+    // Backups made before account tracking are still restorable without erasing current account setup.
+    const normalizedOpenings = normalizeAccountOpeningBalances(restoredAccountOpeningBalances);
+    if (normalizedOpenings && typeof restoredAccountTrackingStartedAt === 'number') {
+      setAccountOpeningBalances(normalizedOpenings);
+      setAccountTrackingStartedAt(restoredAccountTrackingStartedAt);
     }
   };
 
@@ -231,6 +298,9 @@ export function useFinance() {
     todayIncome,
     monthSpending,
     initialBalance,
+    accountBalances,
+    accountOpeningBalances,
+    accountTrackingStartedAt,
     saveStatus,
     lastBackupDate,
     recordBackupTimestamp,
@@ -240,6 +310,7 @@ export function useFinance() {
     resetToSampleData,
     clearAllData,
     updateInitialBalance,
+    establishAccountOpeningBalances,
     restoreFullDataset,
     importAdditionalTransactions,
   };

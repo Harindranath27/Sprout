@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Transaction } from '../types/finance';
 import { Sparkles } from 'lucide-react';
+import { transactionsForDate } from '../utils/dateUtils';
 
 interface WeeklyConsistencyProps {
   transactions: Transaction[];
@@ -28,7 +29,7 @@ export const WeeklyConsistency: React.FC<WeeklyConsistencyProps> = ({ transactio
       const day = String(d.getDate()).padStart(2, '0');
       const dateStr = `${year}-${month}-${day}`;
 
-      const dayTxs = transactions.filter((tx) => tx.date === dateStr);
+      const dayTxs = transactionsForDate(transactions, dateStr);
       list.push({
         dayLabel: dayNames[d.getDay()],
         dateStr,
